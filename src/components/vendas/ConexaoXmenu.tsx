@@ -37,8 +37,9 @@ export function ConexaoXmenu() {
       <section className="cartao space-y-3">
         <h2 className="text-lg font-semibold">Conexão com o Xmenu</h2>
         <p className="text-neutral-700">
-          Confere se o app consegue falar com cada loja do Xmenu. O teste só pergunta se o Xmenu respondeu: não mostra o
-          token e não traz nenhum dado de venda.
+          Confere se o app consegue falar com cada loja do Xmenu e se o token de cada loja pode ler os cadastros do
+          financeiro (plano de contas, centros de custo, contas, formas de pagamento e fornecedores). O teste só pergunta se
+          o Xmenu respondeu: não mostra o token e não traz nenhum dado de venda nem do financeiro.
         </p>
         <button className="botao" onClick={testar} disabled={carregando}>
           {carregando ? "Testando…" : "Testar conexão"}

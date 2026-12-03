@@ -28,3 +28,19 @@ Sem dados pessoais nem tokens. Os tokens ficam só nas variáveis de ambiente da
   (uma loja por dia, por vez).
 - Cada venda traz dados de cliente (nome, telefone, endereço). O app descarta tudo isso na tradução
   (`src/lib/integracoes/xmenu.ts`) e não guarda nada.
+
+## Financeiro e pessoas (só cadastros)
+- Família `financial/`: `payment-methods`, `accounts`, `cost-centers`, `chart-of-accounts`, `discounts`, `discount-subgroups`,
+  `consumption-types`, `consumption-tariffs` (permissão `FinancialRead`). Família `people/`: `users`, `customers`, `suppliers`,
+  `accountants`, `roles` (permissão `CatalogRead`). Os caminhos `financial/` e `people/` seguem o padrão de `catalog/` e
+  `operations/`; a confirmação vem do botão "Testar conexão" em Vendas, que testa cada um com o token de cada loja.
+- Aceitam `limit`, `offset`, `updatedFrom` (só o que mudou desde a data) e `includeDeleted`.
+- Plano de contas (lido em 03/12/2026 pela conexão do dono, 1 registro): `planId`, `name`, `level`, `parentId`, `planType`,
+  `deleted`, `updatedAt`.
+- **Não há contas a pagar, contas a receber, conciliação nem DRE na API**, e nada de escrita. Isso só existe no portal
+  (ver `docs/conector-xmenu/`).
+
+## Ocorrências
+- **17/11/2026 a 02/12/2026:** o Xmenu recusou os tokens das 4 lojas (401) e a sincronização falhou em todas as rodadas.
+  Voltou em 02/12. O buraco de 17/11 a 29/11 no painel foi preenchido em 03/12 pela rota de sincronização com período.
+  A rotina automática só regrava os 3 últimos dias: depois de uma queda longa, o período perdido precisa ser buscado de novo.

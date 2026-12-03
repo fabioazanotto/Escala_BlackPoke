@@ -10,6 +10,7 @@ import {
   montarUrl,
   obter,
   paraVendaResumida,
+  TESTES_FINANCEIRO,
   tokenDaLoja,
 } from "./xmenu";
 
@@ -192,16 +193,47 @@ describe("diagnóstico", () => {
     expect(d.tokenConfigurado).toBe(false);
     expect(d.testes[0].mensagem).toContain(loja.variavelToken);
   });
-  it("com tudo certo, roda os dois testes e não expõe segredos", async () => {
-    const fetchFn = (async () => resposta({ data: [] })) as unknown as typeof fetch;
+  it("com tudo certo, roda vendas e os cadastros do financeiro, sem expor segredos", async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (url: string) => {
+      urls.push(url);
+      return resposta({ data: [] });
+    }) as unknown as typeof fetch;
     const d = await diagnosticarLoja(loja, { env: ENV, fetchFn, ...RAPIDO });
-    expect(d.testes).toHaveLength(2);
+    expect(d.testes).toHaveLength(2 + TESTES_FINANCEIRO.length);
     expect(d.testes.every((t) => t.ok)).toBe(true);
+    expect(d.testes.map((t) => t.nome)).toContain("Plano de contas");
+    expect(urls.some((u) => u.includes(`/stores/${loja.storeId}/financial/chart-of-accounts?limit=1`))).toBe(true);
+    expect(urls.some((u) => u.includes(`/stores/${loja.storeId}/people/suppliers?limit=1`))).toBe(true);
     expect(JSON.stringify(d)).not.toContain("xmdapi_teste");
+  });
+  it("faz uma consulta por vez na mesma loja", async () => {
+    let abertas = 0;
+    let maximo = 0;
+    const fetchFn = (async () => {
+      abertas++;
+      maximo = Math.max(maximo, abertas);
+      await new Promise((r) => setTimeout(r, 1));
+      abertas--;
+      return resposta({ data: [] });
+    }) as unknown as typeof fetch;
+    await diagnosticarLoja(loja, { env: ENV, fetchFn, ...RAPIDO });
+    expect(maximo).toBe(1);
   });
   it("token recusado aparece como falha com o código", async () => {
     const fetchFn = (async () => resposta({}, 401)) as unknown as typeof fetch;
     const d = await diagnosticarLoja(loja, { env: ENV, fetchFn, ...RAPIDO });
     expect(d.testes.every((t) => !t.ok && t.status === 401)).toBe(true);
+  });
+  it("sem permissão no financeiro (403): vendas seguem ok e o motivo aparece", async () => {
+    const fetchFn = (async (url: string) =>
+      url.includes("/financial/") ? resposta({}, 403) : resposta({ data: [] })) as unknown as typeof fetch;
+    const d = await diagnosticarLoja(loja, { env: ENV, fetchFn, ...RAPIDO });
+    const plano = d.testes.find((t) => t.nome === "Plano de contas")!;
+    expect(plano.ok).toBe(false);
+    expect(plano.status).toBe(403);
+    expect(plano.mensagem).toContain("permissão");
+    expect(d.testes.find((t) => t.nome === "Vendas de caixa fechado")!.ok).toBe(true);
+    expect(d.testes.find((t) => t.nome === "Fornecedores")!.ok).toBe(true);
   });
 });

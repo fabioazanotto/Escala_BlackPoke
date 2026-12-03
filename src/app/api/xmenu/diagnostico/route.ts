@@ -3,6 +3,7 @@ import { diagnosticarLoja } from "@/lib/integracoes/xmenu";
 import { chamadorDaRequisicao } from "@/lib/servidor/admin";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60; // 7 consultas por loja, uma por vez (lojas em paralelo)
 
 const semCache = { "Cache-Control": "no-store" };
 

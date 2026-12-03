@@ -36,7 +36,11 @@ Situação em 20/11/2026, ao fim da fase de diagnóstico. **Nenhuma operação f
 
 ## 4. Decisões já tomadas
 
-- **20/11/2026, dono:** "esqueça a api pré existente". A Xmenu Data API (token por loja, só leitura de vendas e cadastros, usada no painel de Vendas) **não** é base nem alternativa do conector. Ela segue funcionando onde já está.
+- **20/11/2026, dono:** "esqueça a api pré existente". Na época, a Xmenu Data API estava bloqueada (tokens recusados de 17/11 a 02/12).
+- **03/12/2026, dono:** "o pessoal do xmenu liberou a api novamente", e "acredito que apenas consulta no momento". A decisão de 20/11 fica **revogada**:
+  a Data API volta a ser a fonte preferida para o que ela cobre (cadastros financeiros, fornecedores, vendas e pagamentos).
+  B1 continua valendo só para o que a API não cobre (contas a pagar e receber, conciliação, relatórios, escrita).
+- **03/12/2026:** o dono vai abrir uma página do portal para o Claude verificar o que foi liberado (B2). Isso depende do computador do dono conectado à sessão.
 - **20/11/2026:** liberados na rede do ambiente de desenvolvimento `netcontroll.gitbook.io` e `portal.netcontroll.com.br`. `aws.netcontroll.com.br` **não** foi liberado nem chamado.
 
 ## 5. O que foi feito e o que não foi

@@ -2,6 +2,11 @@
 
 Proposta para aprovação. **Nada disto foi implementado.** Depende das autorizações e testes de 06 e 08.
 
+> **Revisão de 03/12/2026:** a Xmenu Data API voltou (só consulta). A estratégia passa a ser **A primeiro**:
+> a API oficial já integrada em `src/lib/integracoes/xmenu.ts` lê cadastros financeiros, fornecedores e pagamentos das vendas.
+> **B** (rotas do portal) fica só para contas a pagar e receber, conciliação, relatórios e escrita, e continua condicionada
+> às autorizações de 08. Na tabela abaixo, a coluna A descreve a situação de 20/11, quando a API estava bloqueada.
+
 ## 1. Comparação das estratégias
 
 | Critério | A. Documentada | B. Rotas do portal (HTTP) | C. Navegador automatizado | D. Exportação/importação | E. Híbrida |

@@ -89,8 +89,11 @@ export function lojasConfiguradas(env: Ambiente = process.env): LojaXmenu[] {
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function erroDoStatus(status: number, detalhe: string): ErroXmenu {
-  if (status === 401 || status === 403) {
+  if (status === 401) {
     return new ErroXmenu("NAO_AUTORIZADO", "O Xmenu recusou o token desta loja (inválido, revogado ou sem permissão).", status);
+  }
+  if (status === 403) {
+    return new ErroXmenu("NAO_AUTORIZADO", "O token desta loja não tem permissão para esta consulta.", status);
   }
   if (status === 404) return new ErroXmenu("NAO_ENCONTRADO", "Endereço não encontrado no Xmenu.", status);
   if (status === 400) return new ErroXmenu("REQUISICAO_INVALIDA", `O Xmenu não aceitou o pedido${detalhe ? `: ${detalhe}` : "."}`, status);
@@ -309,11 +312,31 @@ export async function diagnosticarLoja(loja: LojaXmenu, dependencias: Partial<De
   const agora = new Date();
   const doisDiasAtras = new Date(agora.getTime() - 2 * 86400000);
   const semFuso = (d: Date) => d.toISOString().slice(0, 19); // o Xmenu espera datas sem fuso
-  const testes = await Promise.all([
-    testar("Horários da loja", () => obter(loja, "operations/store-hours", { limit: 1 }, dependencias)),
-    testar("Vendas de caixa fechado", () =>
-      obter(loja, "cash-registers/closed-sales", { from: semFuso(doisDiasAtras), to: semFuso(agora), limit: 1 }, dependencias),
+  const consultas: [string, () => Promise<unknown>][] = [
+    ["Horários da loja", () => obter(loja, "operations/store-hours", { limit: 1 }, dependencias)],
+    [
+      "Vendas de caixa fechado",
+      () => obter(loja, "cash-registers/closed-sales", { from: semFuso(doisDiasAtras), to: semFuso(agora), limit: 1 }, dependencias),
+    ],
+    ...TESTES_FINANCEIRO.map(
+      (t): [string, () => Promise<unknown>] => [t.nome, () => obter(loja, t.caminho, { limit: 1 }, dependencias)],
     ),
-  ]);
+  ];
+  // Uma consulta por vez em cada loja: o Xmenu limita chamadas por token. As lojas continuam em paralelo (rota).
+  const testes: ResultadoTeste[] = [];
+  for (const [nome, fazer] of consultas) testes.push(await testar(nome, fazer));
   return { ...base, testes };
 }
+
+/**
+ * Cadastros do financeiro que o diagnóstico confere (permissão FinancialRead / CatalogRead do token da loja).
+ * A API só tem CADASTROS no financeiro: não há contas a pagar, contas a receber nem conciliação (docs/conector-xmenu).
+ * Só pergunta se respondeu: o conteúdo é descartado e nada é guardado.
+ */
+export const TESTES_FINANCEIRO = [
+  { nome: "Plano de contas", caminho: "financial/chart-of-accounts" },
+  { nome: "Centros de custo", caminho: "financial/cost-centers" },
+  { nome: "Contas financeiras", caminho: "financial/accounts" },
+  { nome: "Formas de pagamento", caminho: "financial/payment-methods" },
+  { nome: "Fornecedores", caminho: "people/suppliers" },
+] as const;

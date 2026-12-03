@@ -2,6 +2,15 @@
 
 Cada etapa só começa com aprovação do dono. Tabelas novas e SQL são **propostos** aqui e só serão criados com aviso explícito no plano da etapa (regra 4 do CLAUDE.md).
 
+### Revisão de 03/12/2026 (API oficial liberada de novo, só consulta)
+
+| Etapa | O quê | Situação |
+|---|---|---|
+| A0 | Diagnóstico de permissões: "Testar conexão" em Vendas confere plano de contas, centros de custo, contas, formas de pagamento e fornecedores por loja | **Feita em 03/12**; falta o dono rodar na tela publicada |
+| A1 | Tabelas e sincronização dos cadastros financeiros pela API (`updatedFrom` para trazer só o que mudou); fornecedor sem CPF, telefone nem endereço | Próxima; cria tabelas novas (aviso antes) |
+| A2 | Recebíveis previstos: vendas por forma de pagamento × prazo e taxa da forma (se a API trouxer esses campos) | Depois de A1 |
+| B | Etapas 0–6 abaixo, só para contas a pagar e receber, conciliação, relatórios e escrita | Aguardando autorização e acesso ao portal |
+
 | Etapa | O quê | Depende de | Prioridade | Concluída quando |
 |---|---|---|---|---|
 | **0. Autorizações e acesso** | Autorização escrita da Netcontroll; usuário de integração (leitura); captura autenticada (Teste 0); liberar `aws.netcontroll.com.br` na rede da sessão de desenvolvimento, se for preciso | Dono + Netcontroll | Bloqueante | Docs 02–04 com as rotas marcadas [CONFIRMADO]; credenciais na Vercel |

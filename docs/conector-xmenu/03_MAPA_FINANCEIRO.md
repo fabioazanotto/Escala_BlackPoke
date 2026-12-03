@@ -3,6 +3,10 @@
 Base: manual público da retaguarda (campos e regras) + rotas observadas no módulo `financeiro` do código público do portal.
 Rotas abaixo são **[EVIDÊNCIA]**: estão no código, mas **nenhuma foi chamada**. Serviço: `NetWeb` (`aws.netcontroll.com.br/netweb/api/v1/`).
 
+> **03/12/2026:** os **cadastros** desta página (plano de contas, centros de custo, contas financeiras, formas de pagamento,
+> descontos, fornecedores) podem ser lidos pela **API oficial** do Xmenu, liberada de novo (ver `docs/xmenu-api.md`).
+> Lançamentos (livro-caixa), baixas, conciliação e qualquer escrita continuam só no portal.
+
 ## 1. Conceito central: o "Livro Caixa"
 
 - [FATO] Despesas e receitas são registros do financeiro da loja. "As despesas podem ser cadastradas de forma manual ou automaticamente pelas conciliações de caixa"; o mesmo vale para receitas.
