@@ -371,3 +371,48 @@ describe("regime 5x2 (EC 141/2026), a partir de janeiro/2027", () => {
     expect(sem.avisos.join("\n")).not.toContain("acordo ou convenção coletiva");
   });
 });
+
+describe('regra "nunca folgam no mesmo dia" (folgas_separadas)', () => {
+  const casa = { diasFolgaSemanal: [1, 2, 3, 4], domingosPorMes: 1, legais: [] };
+  const sushiDia = pessoa("SushiDia", "dia", SUSHI);
+  const sushiNoite = pessoa("SushiNoite", "noite", SUSHI);
+  const leo = pessoa("Leo", "dia", COZ);
+  const maria = pessoa("Maria", "dia", COZ);
+  const kal = pessoa("Kal", "noite", COZ);
+  const alberto = pessoa("Alberto", "noite", COZ);
+  const extras = [pessoa("Ana", "dia", CAIXA), pessoa("Bia", "dia", CAIXA), pessoa("Caio", "noite", CAIXA), pessoa("Dani", "noite", CAIXA)];
+  const equipe = [sushiDia, sushiNoite, leo, maria, kal, alberto, ...extras];
+  const cobertura = [cob("dia", SUSHI, 1), cob("noite", SUSHI, 1), cob("dia", COZ, 1), cob("noite", COZ, 1), cob("dia", CAIXA, 1), cob("noite", CAIXA, 1)];
+  const regras = [
+    { tipo: "folgas_separadas" as const, funcaoId: SUSHI },
+    { tipo: "folgas_separadas" as const, colaboradorA: leo.id, colaboradorB: maria.id },
+    { tipo: "folgas_separadas" as const, colaboradorA: kal.id, colaboradorB: alberto.id },
+  ];
+  const descansa = (r: ResultadoMotor, id: string, d: string) => r.celulas[id][d] === "folga" || r.celulas[id][d] === "domingo";
+
+  it.each([[2027, 1], [2027, 2], [2026, 12]])("nunca coloca os pares de folga no mesmo dia (%i-%i)", (ano, mes) => {
+    const r = gerarEscala(entrada(equipe, cobertura, { ano, mes, regras, parametros: casa }));
+    for (const [a, b] of [[sushiDia, sushiNoite], [leo, maria], [kal, alberto]]) {
+      for (const d of r.dias) expect(descansa(r, a.id, d) && descansa(r, b.id, d)).toBe(false);
+    }
+    expect(r.conflitos.filter((x) => x.codigo === "folgas_juntas")).toEqual([]);
+  });
+
+  it("não quebra a regra nem quando a equipe é curta: o par fica sem a folga e o conflito é de repouso, não de folgas juntas", () => {
+    const dois = [leo, maria];
+    const r = gerarEscala(entrada(dois, [cob("dia", COZ, 1)], { ano: 2027, mes: 1, regras: [regras[1]], parametros: { diasFolgaSemanal: [1], domingosPorMes: 0, legais: [] } }));
+    for (const d of r.dias) expect(descansa(r, leo.id, d) && descansa(r, maria.id, d)).toBe(false);
+    expect(r.conflitos.some((x) => x.codigo === "folgas_juntas")).toBe(false);
+  });
+
+  it("edição manual que contraria a regra vira conflito folgas_juntas", () => {
+    const travas = [leo, maria].map((c) => ({ colaboradorId: c.id, data: "2027-01-12", situacao: "folga" as const }));
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1, regras, parametros: casa, travas }));
+    expect(r.conflitos.some((x) => x.codigo === "folgas_juntas" && x.data === "2027-01-12")).toBe(true);
+  });
+
+  it("ignora a regra se alguém do par não está ativo na unidade", () => {
+    const r = gerarEscala(entrada([leo, ...extras], cobertura.slice(2), { ano: 2027, mes: 1, regras: [regras[1]], parametros: casa }));
+    expect(r.conflitos.some((x) => x.codigo === "folgas_juntas")).toBe(false);
+  });
+});

@@ -91,7 +91,33 @@ type Contexto = {
   regimeDaSemana: (segunda: string) => RegimeDeTrabalho;
   regimeNovo: boolean; // alguma semana do mês tem 2 ou mais dias de repouso (EC 141/2026)
   diaComDoisRepousos: boolean[]; // por índice do dia do mês
+  separadas: Map<string, string[]>; // colaboradorId -> pessoas com quem nunca pode folgar no mesmo dia
 };
+
+const descansa = (s: Situacao | undefined) => s === "folga" || s === "domingo";
+
+/** Pares (A, B) que nunca folgam no mesmo dia, já expandidos pelas regras "folgas_separadas". */
+function paresSeparados(regras: RegraMotor[], colaboradores: ColaboradorMotor[]): [string, string][] {
+  const pares = new Map<string, [string, string]>();
+  const ativos = new Set(colaboradores.map((c) => c.id));
+  const juntar = (a: string, b: string) => {
+    if (a === b || !ativos.has(a) || !ativos.has(b)) return;
+    const [x, y] = a < b ? [a, b] : [b, a];
+    pares.set(`${x}|${y}`, [x, y]);
+  };
+  for (const r of regras) {
+    if (r.tipo !== "folgas_separadas") continue;
+    if (r.funcaoId !== undefined) {
+      const daFuncao = colaboradores.filter((c) => c.funcaoPrincipalId === r.funcaoId);
+      for (const a of daFuncao.filter((c) => c.turno === "dia")) for (const b of daFuncao.filter((c) => c.turno === "noite")) juntar(a.id, b.id);
+    } else juntar(r.colaboradorA, r.colaboradorB);
+  }
+  return [...pares.values()].sort((a, b) => a.join("|").localeCompare(b.join("|")));
+}
+
+/** Folgar neste dia colocaria a pessoa de folga junto de alguém com quem ela nunca pode folgar? */
+const folgaJuntaProibida = (ctx: Contexto, celulas: Celulas, id: string, d: string) =>
+  (ctx.separadas.get(id) ?? []).some((outro) => descansa(celulas[outro]?.[d]));
 
 /** Trabalha naquele dia (inclui a dobra). */
 const trabalhando = (s: Situacao | undefined) => s === "trabalha" || s === "dobra";
@@ -160,6 +186,14 @@ function criarContexto(e: EntradaMotor, travados: Set<string>, fixas: Set<string
     regimeDaSemana: regimeDaSemanaDoMes,
     regimeNovo: diaComDoisRepousos.some(Boolean),
     diaComDoisRepousos,
+    separadas: (() => {
+      const m = new Map<string, string[]>();
+      for (const [a, b] of paresSeparados(regras, e.colaboradores)) {
+        m.set(a, [...(m.get(a) ?? []), b]);
+        m.set(b, [...(m.get(b) ?? []), a]);
+      }
+      return m;
+    })(),
   };
 }
 
@@ -482,7 +516,7 @@ function otimizar(ctx: Contexto, celulas: Celulas, tarefas: Tarefa[]): void {
     let melhor: string | null = null;
     let melhorCusto = Infinity;
     for (const d of t.opcoes) {
-      if (celulas[t.colaboradorId][d] !== "trabalha") continue;
+      if (celulas[t.colaboradorId][d] !== "trabalha" || folgaJuntaProibida(ctx, celulas, t.colaboradorId, d)) continue;
       celulas[t.colaboradorId][d] = marca(t);
       const c = custo(ctx, celulas);
       celulas[t.colaboradorId][d] = "trabalha";
@@ -504,7 +538,7 @@ function otimizar(ctx: Contexto, celulas: Celulas, tarefas: Tarefa[]): void {
     for (const t of tarefas) {
       if (!t.atual) continue;
       for (const d of t.opcoes) {
-        if (d === t.atual || celulas[t.colaboradorId][d] !== "trabalha") continue;
+        if (d === t.atual || celulas[t.colaboradorId][d] !== "trabalha" || folgaJuntaProibida(ctx, celulas, t.colaboradorId, d)) continue;
         const antes = t.atual;
         celulas[t.colaboradorId][antes] = "trabalha";
         celulas[t.colaboradorId][d] = marca(t);
@@ -644,6 +678,7 @@ function verificar(ctx: Contexto, celulas: Celulas, avisos: string[]): { conflit
   }
 
   legaisNaoVerificados += verificarRegime(ctx, celulas, conflitos, avisos);
+  verificarSeparadas(ctx, celulas, conflitos);
   verificarDobras(ctx, celulas, conflitos, avisos);
 
   // Trava do gerente fora dos dias de folga preferidos: permitido, mas avisado.
@@ -653,6 +688,24 @@ function verificar(ctx: Contexto, celulas: Celulas, avisos: string[]): { conflit
     }
   }
   return { conflitos, legaisNaoVerificados };
+}
+
+/** Regra "nunca folgam no mesmo dia": o gerador evita; aqui aparece quando uma edição manual (ou trava) a contraria. */
+function verificarSeparadas(ctx: Contexto, celulas: Celulas, conflitos: Conflito[]): void {
+  const nome = (id: string) => ctx.e.colaboradores.find((c) => c.id === id)?.nome ?? id;
+  for (const [a, b] of paresSeparados(ctx.e.regras ?? [], ctx.e.colaboradores)) {
+    for (const d of ctx.dias) {
+      if (ctx.fechados.has(d)) continue; // folga coletiva de dia fechado não conta
+      if (descansa(celulas[a][d]) && descansa(celulas[b][d])) {
+        conflitos.push({
+          codigo: "folgas_juntas",
+          mensagem: `${nome(a)} e ${nome(b)} estão de folga no mesmo dia (${d}), e a regra da unidade diz que nunca folgam juntos.`,
+          colaboradorId: a,
+          data: d,
+        });
+      }
+    }
+  }
 }
 
 /**

@@ -9,6 +9,7 @@ export const ROTULO_TIPO_REGRA: Record<TipoRegra, string> = {
   alternancia: "Alternância de folgas entre duas pessoas",
   dobra: "Cobertura por dobra",
   dia_fechado: "Dia sem funcionamento",
+  folgas_separadas: "Nunca folgam no mesmo dia",
 };
 
 export const NOME_DIA = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
@@ -31,6 +32,10 @@ export function regraDoBanco(tipo: string, parametros: unknown): RegraMotor | nu
   if (tipo === "dia_fechado" && ehTexto(p.data)) {
     return { tipo, data: p.data, folgaColetiva: p.folgaColetiva !== false };
   }
+  if (tipo === "folgas_separadas") {
+    if (ehTexto(p.colaboradorA) && ehTexto(p.colaboradorB) && p.colaboradorA !== p.colaboradorB) return { tipo, colaboradorA: p.colaboradorA, colaboradorB: p.colaboradorB };
+    if (ehTexto(p.funcaoId)) return { tipo, funcaoId: p.funcaoId };
+  }
   return null;
 }
 
@@ -47,7 +52,7 @@ function dataBR(iso: string) {
 }
 
 /** Frase que resume a regra, em português. */
-export function descreverRegra(r: RegraMotor, nome: (id: string) => string): string {
+export function descreverRegra(r: RegraMotor, nome: (id: string) => string, nomeFuncao: (id: string) => string = (id) => id): string {
   switch (r.tipo) {
     case "folga_fixa":
       return `${nome(r.colaboradorId)} folga sempre ${r.diasSemana.map((d) => NOME_DIA[d]).join(" ou ")}.`;
@@ -55,6 +60,10 @@ export function descreverRegra(r: RegraMotor, nome: (id: string) => string): str
       return `${nome(r.colaboradorA)} e ${nome(r.colaboradorB)} alternam as folgas: na semana de ${dataBR(r.ancora)}, ${nome(r.colaboradorA)} folga no(a) ${NOME_DIA[r.diaA]} e ${nome(r.colaboradorB)} no(a) ${NOME_DIA[r.diaB]}; na semana seguinte invertem.`;
     case "dobra":
       return `Quando ${nome(r.cobertoId)} folga, ${nome(r.cobreId)} dobra (trabalha os dois turnos) e cobre o posto dele(a).`;
+    case "folgas_separadas":
+      return r.funcaoId !== undefined
+        ? `Quem é ${nomeFuncao(r.funcaoId)} do turno do dia nunca folga no mesmo dia de quem é ${nomeFuncao(r.funcaoId)} do turno da noite.`
+        : `${nome(r.colaboradorA)} e ${nome(r.colaboradorB)} nunca folgam no mesmo dia.`;
     case "dia_fechado":
       return `Unidade sem funcionamento em ${dataBR(r.data)}${r.folgaColetiva ? " (folga coletiva: todos folgam)" : ""}. Não se cobra cobertura nesse dia.`;
   }

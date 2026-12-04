@@ -77,7 +77,10 @@ export type RegraMotor =
       ancora: string;
     }
   | { tipo: "dobra"; cobreId: string; cobertoId: string } // quando "cobertoId" folga, "cobreId" dobra e cobre o posto dele
-  | { tipo: "dia_fechado"; data: string; folgaColetiva: boolean };
+  | { tipo: "dia_fechado"; data: string; folgaColetiva: boolean }
+  // Nunca folgam no mesmo dia: duas pessoas (colaboradorA e B) ou, com funcaoId, todo colaborador do turno dia dessa função com todo do turno noite.
+  | { tipo: "folgas_separadas"; colaboradorA: string; colaboradorB: string; funcaoId?: undefined }
+  | { tipo: "folgas_separadas"; funcaoId: string; colaboradorA?: undefined; colaboradorB?: undefined };
 
 export type EntradaMotor = {
   ano: number;

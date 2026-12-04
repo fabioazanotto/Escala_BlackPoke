@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { avaliarEscala, datasDaAlternancia, diasDoMes, gerarEscala } from "./motor";
+import { descreverRegra, regraDoBanco } from "./regras";
 import type { ColaboradorMotor, EntradaMotor, RegraMotor, ResultadoMotor } from "./tipos";
 
 // Pessoas e funções fictícias, só para teste.
@@ -144,5 +145,19 @@ describe("dia sem funcionamento e folga fixa", () => {
     const r = gerarEscala(base([{ tipo: "folga_fixa", colaboradorId: "ana", diasSemana: [1] }]));
     expect(dias(r, "ana", "folga")).toEqual([2, 9, 16, 23]); // todas as segundas
     expect(dias(r, "bia", "folga").every((d) => [2, 3, 4, 9, 10, 11, 16, 17, 18, 23, 24, 25].includes(d))).toBe(true);
+  });
+});
+
+describe("folgas_separadas", () => {
+  it("lê duas pessoas ou uma função, e recusa dados incompletos ou a mesma pessoa duas vezes", () => {
+    expect(regraDoBanco("folgas_separadas", { colaboradorA: "a", colaboradorB: "b" })).toEqual({ tipo: "folgas_separadas", colaboradorA: "a", colaboradorB: "b" });
+    expect(regraDoBanco("folgas_separadas", { funcaoId: "f" })).toEqual({ tipo: "folgas_separadas", funcaoId: "f" });
+    expect(regraDoBanco("folgas_separadas", { colaboradorA: "a", colaboradorB: "a" })).toBeNull();
+    expect(regraDoBanco("folgas_separadas", { colaboradorA: "a" })).toBeNull();
+  });
+  it("descreve em português", () => {
+    const nome = (id: string) => ({ a: "Leo", b: "Maria" })[id] ?? id;
+    expect(descreverRegra({ tipo: "folgas_separadas", colaboradorA: "a", colaboradorB: "b" }, nome)).toBe("Leo e Maria nunca folgam no mesmo dia.");
+    expect(descreverRegra({ tipo: "folgas_separadas", funcaoId: "f" }, nome, () => "Sushiman")).toContain("Sushiman do turno do dia nunca folga");
   });
 });

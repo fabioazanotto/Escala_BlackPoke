@@ -21,6 +21,7 @@ import { supabase } from "@/lib/supabase";
 import type { Turno2 } from "@/lib/tipos";
 
 type Pessoa = { id: string; nome: string; turno: Turno2 };
+type Funcao = { id: string; nome: string };
 type Linha = { id: string; tipo: TipoRegra; ativa: boolean; regra: RegraMotor | null };
 
 type Formulario = {
@@ -37,11 +38,13 @@ type Formulario = {
   doisSentidos: boolean;
   data: string;
   coletiva: boolean;
+  modoSeparadas: "pessoas" | "funcao";
+  funcao: string;
 };
 
 const VAZIO: Formulario = {
   tipo: "folga_fixa", colaborador: "", dias: [], a: "", b: "", diaA: 6, diaB: 0, ancora: "",
-  cobre: "", coberto: "", doisSentidos: true, data: "", coletiva: true,
+  cobre: "", coberto: "", doisSentidos: true, data: "", coletiva: true, modoSeparadas: "pessoas", funcao: "",
 };
 
 export default function RegrasDaUnidade() {
@@ -49,6 +52,7 @@ export default function RegrasDaUnidade() {
   const podeEditar = ehRH(perfil);
   const { unidades, unidadeId, setUnidadeId, erro: erroUnidades } = useUnidades();
   const [pessoas, setPessoas] = useState<Pessoa[]>([]);
+  const [funcoes, setFuncoes] = useState<Funcao[]>([]);
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [form, setForm] = useState<Formulario>(VAZIO);
   const [ciente, setCiente] = useState(false);
@@ -60,9 +64,10 @@ export default function RegrasDaUnidade() {
   const carregar = useCallback(async () => {
     if (!unidadeId) return;
     const db = supabase();
-    const [c, r] = await Promise.all([
+    const [c, r, f] = await Promise.all([
       db.from("colaboradores").select("id, nome, turno").eq("unidade_id", unidadeId).eq("ativo", true).order("nome"),
       db.from("regras_unidade").select("id, tipo, parametros, ativa").eq("unidade_id", unidadeId).order("criado_em"),
+      db.from("funcoes").select("id, nome").order("nome"),
     ]);
     if (c.error || r.error) {
       setErro(`${(c.error ?? r.error)!.message}. Se a tabela não existe, rode o SQL 07_regras_da_unidade.sql.`);
@@ -70,6 +75,7 @@ export default function RegrasDaUnidade() {
     }
     setErro(null);
     setPessoas(c.data as Pessoa[]);
+    setFuncoes((f.data ?? []) as Funcao[]);
     setLinhas((r.data ?? []).map((x: { id: string; tipo: TipoRegra; parametros: unknown; ativa: boolean }) => ({ id: x.id, tipo: x.tipo, ativa: x.ativa, regra: regraDoBanco(x.tipo, x.parametros) })));
   }, [unidadeId]);
 
@@ -79,6 +85,7 @@ export default function RegrasDaUnidade() {
   }, [carregar]);
 
   const nome = useCallback((id: string) => pessoas.find((p) => p.id === id)?.nome ?? "(pessoa inativa)", [pessoas]);
+  const nomeFuncao = useCallback((id: string) => funcoes.find((x) => x.id === id)?.nome ?? "(função)", [funcoes]);
 
   /** Regras (uma ou duas) que o formulário geraria, ou o motivo de não poder salvar. */
   function montar(): { regras: RegraMotor[] } | { problema: string } {
@@ -107,6 +114,14 @@ export default function RegrasDaUnidade() {
       case "dia_fechado":
         if (!form.data) return { problema: "Informe a data." };
         return { regras: [{ tipo: "dia_fechado", data: form.data, folgaColetiva: form.coletiva }] };
+      case "folgas_separadas":
+        if (form.modoSeparadas === "funcao") {
+          if (!form.funcao) return { problema: "Escolha a função." };
+          return { regras: [{ tipo: "folgas_separadas", funcaoId: form.funcao }] };
+        }
+        if (!form.a || !form.b) return { problema: "Escolha as duas pessoas." };
+        if (form.a === form.b) return { problema: "Escolha duas pessoas diferentes." };
+        return { regras: [{ tipo: "folgas_separadas", colaboradorA: form.a, colaboradorB: form.b }] };
     }
   }
 
@@ -124,7 +139,7 @@ export default function RegrasDaUnidade() {
       m.regras.map((r) => ({
         unidade_id: unidadeId,
         tipo: r.tipo,
-        nome: descreverRegra(r, nome).slice(0, 300),
+        nome: descreverRegra(r, nome, nomeFuncao).slice(0, 300),
         parametros: parametrosDaRegra(r),
         criada_por: u.user?.id ?? null,
       })),
@@ -258,11 +273,36 @@ export default function RegrasDaUnidade() {
             </>
           )}
 
+          {form.tipo === "folgas_separadas" && (
+            <>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={form.modoSeparadas === "pessoas" ? "botao" : "botao-secundario"} onClick={() => setForm({ ...form, modoSeparadas: "pessoas" })}>Duas pessoas</button>
+                <button type="button" className={form.modoSeparadas === "funcao" ? "botao" : "botao-secundario"} onClick={() => setForm({ ...form, modoSeparadas: "funcao" })}>Uma função (dia × noite)</button>
+              </div>
+              {form.modoSeparadas === "pessoas" ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {seletorPessoa(form.a, (v) => setForm({ ...form, a: v }), "Pessoa A")}
+                  {seletorPessoa(form.b, (v) => setForm({ ...form, b: v }), "Pessoa B")}
+                </div>
+              ) : (
+                <label className="block">
+                  <span className="mb-1 block font-medium">Função</span>
+                  <select className="campo" value={form.funcao} onChange={(e) => setForm({ ...form, funcao: e.target.value })}>
+                    <option value="">Escolha…</option>
+                    {funcoes.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+                  </select>
+                  <span className="mt-1 block text-sm text-neutral-600">Quem tem essa função no turno do dia nunca folga no mesmo dia de quem a tem no turno da noite.</span>
+                </label>
+              )}
+              <p className="text-sm text-neutral-600">O gerador não coloca essas pessoas de folga juntas. Se a equipe for curta, ele deixa uma delas sem a folga e avisa. A edição manual que contrariar a regra vira conflito.</p>
+            </>
+          )}
+
           {"regras" in prevista && (
             <div className="rounded-xl bg-neutral-50 p-3 text-sm">
               <p className="font-medium">A regra ficará assim:</p>
               <ul className="mt-1 list-disc space-y-1 pl-5">
-                {prevista.regras.map((r, i) => <li key={i}>{descreverRegra(r, nome)}</li>)}
+                {prevista.regras.map((r, i) => <li key={i}>{descreverRegra(r, nome, nomeFuncao)}</li>)}
               </ul>
             </div>
           )}
@@ -289,7 +329,7 @@ export default function RegrasDaUnidade() {
         {linhas.map((l) => (
           <li key={l.id} className={`cartao ${l.ativa ? "" : "opacity-60"}`}>
             <p className="text-sm font-semibold text-neutral-600">{ROTULO_TIPO_REGRA[l.tipo]}{!l.ativa && " · desativada"}</p>
-            <p className="mt-1">{l.regra ? descreverRegra(l.regra, nome) : "Regra incompleta (ignorada pelo sistema)."}</p>
+            <p className="mt-1">{l.regra ? descreverRegra(l.regra, nome, nomeFuncao) : "Regra incompleta (ignorada pelo sistema)."}</p>
             {l.regra && contrariaEm(l.regra).length > 0 && (
               <p className="mt-2 text-sm text-amber-900">Contraria: {contrariaEm(l.regra).join(" ")}</p>
             )}
