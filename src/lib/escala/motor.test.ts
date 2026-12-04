@@ -280,6 +280,7 @@ describe("regime 5x2 (EC 141/2026), a partir de janeiro/2027", () => {
     pessoa("Edu", "noite", EXP), pessoa("Fabi", "noite", EXP), pessoa("Gil", "noite", EXP), pessoa("Hana", "noite", EXP),
   ];
   const cobertura = [cob("dia", CAIXA, 2), cob("noite", EXP, 2)];
+  const casa = { diasFolgaSemanal: [1, 2, 3, 4], domingosPorMes: 1, legais: [] }; // regra real da casa: folga de segunda a quinta
   const repouso = (r: ResultadoMotor, id: string, d: string) => r.celulas[id][d] === "folga" || r.celulas[id][d] === "domingo";
   const semanasInteiras = (r: ResultadoMotor) => {
     const segundas = r.dias.filter((d) => diaDaSemana(d) === 1);
@@ -287,7 +288,7 @@ describe("regime 5x2 (EC 141/2026), a partir de janeiro/2027", () => {
   };
 
   it("cada semana inteira de janeiro/2027 dá 2 dias de repouso a cada pessoa", () => {
-    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1 }));
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1, parametros: casa }));
     const semanas = semanasInteiras(r);
     expect(semanas.length).toBeGreaterThanOrEqual(3);
     for (const c of equipe) for (const sem of semanas) expect(sem.filter((d) => repouso(r, c.id, d)).length).toBe(2);
@@ -295,36 +296,44 @@ describe("regime 5x2 (EC 141/2026), a partir de janeiro/2027", () => {
   });
 
   it("as folgas nunca são seguidas, nem entre uma semana e outra", () => {
-    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1 }));
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1, parametros: casa }));
     for (const c of equipe) for (let i = 0; i + 1 < r.dias.length; i++) expect(repouso(r, c.id, r.dias[i]) && repouso(r, c.id, r.dias[i + 1])).toBe(false);
     expect(r.conflitos.filter((x) => x.codigo === "folgas_seguidas")).toEqual([]);
   });
 
   it("mantém 1 domingo de descanso no mês (o domingo conta como uma das 2 folgas da semana)", () => {
-    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1 }));
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1, parametros: casa }));
     for (const c of equipe) expect(contar(r, c.id, "domingo")).toBe(1);
     // A semana do domingo de descanso não ganha uma 3ª folga.
     for (const c of equipe) for (const sem of semanasInteiras(r)) expect(sem.filter((d) => repouso(r, c.id, d)).length).toBe(2);
   });
 
+  const diasLiberados = { diasFolgaSemanal: [1, 2, 3, 4, 5, 6], domingosPorMes: 1, legais: [] };
+
+  it("as duas folgas seguem os dias de folga da casa: com segunda a quinta, nada de folga em sexta ou sábado", () => {
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1, parametros: { diasFolgaSemanal: [1, 2, 3, 4], domingosPorMes: 1, legais: [] } }));
+    for (const c of equipe) for (const d of r.dias) if (r.celulas[c.id][d] === "folga") expect([1, 2, 3, 4]).toContain(diaDaSemana(d));
+    expect(r.conflitos.filter((x) => x.codigo === "repouso_semanal" || x.codigo === "folgas_seguidas")).toEqual([]);
+  });
+
   it("sexta 01/01/2027 já é 5x2: cada pessoa tem 1 repouso entre 01 e 03/01 (o outro foi dado em dezembro)", () => {
-    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1 }));
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1, parametros: diasLiberados }));
     for (const c of equipe) expect(["2027-01-01", "2027-01-02", "2027-01-03"].filter((d) => repouso(r, c.id, d)).length).toBe(1);
     expect(r.conflitos.filter((x) => x.codigo === "repouso_semanal")).toEqual([]);
   });
 
   it("trecho de transição: sem repouso entre 01 e 03/01 vira conflito; mês que começa em segunda não tem trecho", () => {
     const travas = ["2027-01-01", "2027-01-02", "2027-01-03"].map((data) => ({ colaboradorId: equipe[0].id, data, situacao: "trabalha" as const }));
-    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1, travas }));
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1, travas, parametros: diasLiberados }));
     expect(r.conflitos.some((x) => x.codigo === "repouso_semanal" && x.colaboradorId === equipe[0].id && x.data === "2027-01-01")).toBe(true);
     expect(trechoDeTransicao(diasDoMes(2027, 2), [1, 2, 3])).toBeNull(); // 01/02/2027 é segunda
-    expect(trechoDeTransicao(diasDoMes(2027, 1), [1, 2, 3])).toEqual(["2027-01-01", "2027-01-02", "2027-01-03"]);
+    expect(trechoDeTransicao(diasDoMes(2027, 1), [1, 2, 3, 4])).toEqual(["2027-01-01", "2027-01-02", "2027-01-03"]);
     expect(trechoDeTransicao(diasDoMes(2026, 12), [1, 2, 3])).toBeNull();
   });
 
   it("é determinística", () => {
-    const a = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1 }));
-    const b = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1 }));
+    const a = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1, parametros: casa }));
+    const b = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1, parametros: casa }));
     expect(a.celulas).toEqual(b.celulas);
   });
 

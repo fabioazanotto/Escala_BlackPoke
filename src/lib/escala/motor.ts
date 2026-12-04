@@ -445,7 +445,9 @@ function tarefasDeFolgaSemanalNovo(ctx: Contexto, celulas: Celulas): Tarefa[] {
       }).length;
       const fixos = ctx.folgaFixa.get(c.id);
       for (let i = 0; i < regime.folgasPorSemana - jaTem; i++) {
-        const base = fixos ? diasDoMes.filter((d) => fixos.includes(diaDaSemana(d))) : i === 0 ? semana.candidatos : diasDoMes;
+        // As duas folgas seguem os dias de folga da casa (Regras e feriados): nada de sexta/sábado se não estiverem na lista.
+        const permitidos = diasDoMes.filter((d) => e.parametros.diasFolgaSemanal.includes(diaDaSemana(d)));
+        const base = fixos ? diasDoMes.filter((d) => fixos.includes(diaDaSemana(d))) : i === 0 ? semana.candidatos : permitidos;
         const opcoes = base.filter((d) => celulas[c.id][d] === "trabalha" && !ctx.bloqueados.has(chave(c.id, d)));
         if (opcoes.length > 0) tarefas.push({ colaboradorId: c.id, tipo: "folga", opcoes, atual: null });
       }
@@ -462,7 +464,8 @@ function tarefasDeFolgaSemanalNovo(ctx: Contexto, celulas: Celulas): Tarefa[] {
       }).length;
       const fixos = ctx.folgaFixa.get(c.id);
       for (let i = 0; i < regime.folgasPorSemana - 1 - jaTem; i++) {
-        const base = fixos ? trecho.filter((d) => fixos.includes(diaDaSemana(d))) : trecho;
+        const permitidos = trecho.filter((d) => e.parametros.diasFolgaSemanal.includes(diaDaSemana(d)));
+        const base = fixos ? trecho.filter((d) => fixos.includes(diaDaSemana(d))) : permitidos;
         const opcoes = base.filter((d) => celulas[c.id][d] === "trabalha" && !ctx.bloqueados.has(chave(c.id, d)));
         if (opcoes.length > 0) tarefas.push({ colaboradorId: c.id, tipo: "folga", opcoes, atual: null });
       }
@@ -697,7 +700,8 @@ function verificarRegime(ctx: Contexto, celulas: Celulas, conflitos: Conflito[],
 
   // Trecho de transição: precisa de pelo menos 1 repouso (o outro foi no mês anterior, em 6x1).
   const trecho = trechoDeTransicao(dias, e.parametros.diasFolgaSemanal, e.parametros.regimes);
-  if (trecho) {
+  // Se nenhum dia do trecho está entre os dias de folga da casa (ex.: sex/sáb/dom), não há o que exigir.
+  if (trecho && trecho.some((d) => e.parametros.diasFolgaSemanal.includes(diaDaSemana(d)))) {
     for (const c of e.colaboradores) {
       const linha = trecho.map((d) => celulas[c.id][d]);
       if (linha.some((s) => s === "ferias" || s === "afastamento" || s === "indisponibilidade" || s === "fora")) continue;
