@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { CabecalhoPagina } from "@/components/CabecalhoPagina";
 import { CalendarioEscala } from "@/components/escala/CalendarioEscala";
 import { DialogoEdicao, type PedidoEdicao } from "@/components/escala/DialogoEdicao";
+import { CalendarioEscalados } from "@/components/escala/CalendarioEscalados";
 import { GradeEscala } from "@/components/escala/GradeEscala";
 import { HistoricoEscala } from "@/components/escala/HistoricoEscala";
 import { PainelDia } from "@/components/escala/PainelDia";
@@ -19,7 +20,7 @@ import { dimensionar } from "@/lib/escala/dimensionamento";
 import { avaliarEscala, diasDoMes, gerarEscala } from "@/lib/escala/motor";
 import type { Celulas, Situacao, Trava } from "@/lib/escala/tipos";
 
-type Visao = "grade" | "calendario";
+type Visao = "grade" | "calendario" | "escalados";
 
 export default function EscalaMensal() {
   const { perfil } = useSessao();
@@ -46,7 +47,7 @@ export default function EscalaMensal() {
     try {
       const v = localStorage.getItem("escala.visao");
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (v === "grade" || v === "calendario") setVisao(v);
+      if (v === "grade" || v === "calendario" || v === "escalados") setVisao(v);
     } catch {
       /* sem armazenamento: segue com a grade */
     }
@@ -334,7 +335,7 @@ export default function EscalaMensal() {
               <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div role="group" aria-label="Visualização" className="inline-flex rounded-lg border border-neutral-300 bg-white p-0.5">
-                    {([["grade", "Grade"], ["calendario", "Calendário"]] as const).map(([v, rotulo]) => (
+                    {([["grade", "Grade"], ["calendario", "Calendário"], ["escalados", "Escalados"]] as const).map(([v, rotulo]) => (
                       <button
                         key={v}
                         aria-pressed={visao === v}
@@ -376,6 +377,8 @@ export default function EscalaMensal() {
                     aoClicarDia={setDiaAberto}
                     transferidos={transferidosFiltrados}
                   />
+                ) : visao === "escalados" ? (
+                  <CalendarioEscalados dias={dias} resultado={resultado} colaboradores={dados.entrada.colaboradores} filtro={filtroIds} diaSelecionado={diaAberto} aoClicarDia={setDiaAberto} />
                 ) : (
                   <CalendarioEscala dias={dias} resultado={resultado} nomes={dados.nomes} filtro={filtroIds} diaSelecionado={diaAberto} aoClicarDia={setDiaAberto} />
                 )}
