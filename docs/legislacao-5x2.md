@@ -21,8 +21,8 @@ Análise para o gerador de escalas. **Não é parecer jurídico**: os pontos mar
 - `src/lib/escala/motor.ts`: geração em duas fases (domingos, depois folgas), custo contra folgas seguidas e `verificarRegime` (conflitos `repouso_semanal`, `jornada_semanal_regime`, `folgas_seguidas` e aviso de jornada diária acima de 8 h).
 - `src/lib/escala/dimensionamento.ts`: estimativa de quantas pessoas cada posto pede em 6x1 e em 5x2 (cartão na Escala do mês).
 
-## Jornada sugerida (ainda NÃO aplicada no banco)
-Turno do dia 08:00–17:24 e da noite 15:00–00:24, com o intervalo atual: 8h24 líquidas por dia, 5 dias = 42 h. Os horários (`jornadas`) só mudam depois da aprovação do dono, e os horários no Secullum precisam ser atualizados à mão.
+## Jornada adotada (aplicada no banco em 04/12/2026)
+Dia 09:00–18:24 e noite 15:00–00:24, intervalo de 60 min, nas duas unidades: 8h24 líquidas por dia, 5 dias = 42 h. Antes eram 09:00–17:20 e 16:00–00:20 (7h20 líquidas). A tabela `jornadas` não tem data de vigência: o novo horário já vale para o ponto e para as escalas de dezembro (decisão do dono, app ainda em testes). Os horários no Secullum precisam ser atualizados à mão.
 
 ## Pontos em aberto
 - Jornada diária acima de 8 h exige acordo ou convenção: o sistema avisa, não bloqueia.

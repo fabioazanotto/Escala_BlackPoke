@@ -126,6 +126,7 @@ create policy "ver" on ausencias for select to authenticated
 create policy "rh altera" on ausencias for all to authenticated using (eh_rh()) with check (eh_rh());
 
 -- ---------- Valores iniciais (só o que você informou) ----------
+-- Nota: em 04/12/2026 as jornadas foram atualizadas no banco para o 5x2 (dia 09:00–18:24, noite 15:00–00:24); os valores abaixo são só o ponto de partida original.
 insert into jornadas (unidade_id, turno, hora_inicio, hora_fim, intervalo_minutos)
 select u.id, t.turno, t.ini::time, t.fim::time, 60
 from unidades u
