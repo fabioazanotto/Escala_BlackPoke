@@ -1,4 +1,4 @@
-// Quantas pessoas cada posto pede em 6x1 e em 5x2 (EC 141/2026). Funções puras (testadas).
+// Quantas pessoas cada posto pede no 5x2 (EC 141/2026). Funções puras (testadas).
 // Conta só a função PRINCIPAL de cada pessoa, sem férias, afastamentos nem dias de unidade fechada: é uma estimativa para planejar equipe, não a escala.
 
 import type { CoberturaMotor, ColaboradorMotor, Turno } from "./tipos";
@@ -7,10 +7,9 @@ export type Necessidade = {
   turno: Turno;
   funcaoId: string;
   pessoasPorSemana: number; // soma, nos 7 dias da semana, do número ideal de pessoas no posto
-  precisa6x1: number;
-  precisa5x2: number;
+  pede: number; // pessoas necessárias: cada uma trabalha 5 dias por semana
   tem: number;
-  falta5x2: number;
+  falta: number;
 };
 
 export function dimensionar(colaboradores: Pick<ColaboradorMotor, "turno" | "funcaoPrincipalId">[], cobertura: CoberturaMotor[]): Necessidade[] {
@@ -26,9 +25,8 @@ export function dimensionar(colaboradores: Pick<ColaboradorMotor, "turno" | "fun
       semana += (especifica ?? linhas[0])?.ideal ?? 0;
     }
     const tem = colaboradores.filter((c) => c.turno === turno && c.funcaoPrincipalId === funcaoId).length;
-    const precisa6x1 = Math.ceil(semana / 6);
-    const precisa5x2 = Math.ceil(semana / 5);
-    lista.push({ turno, funcaoId, pessoasPorSemana: semana, precisa6x1, precisa5x2, tem, falta5x2: Math.max(0, precisa5x2 - tem) });
+    const pede = Math.ceil(semana / 5);
+    lista.push({ turno, funcaoId, pessoasPorSemana: semana, pede, tem, falta: Math.max(0, pede - tem) });
   }
   return lista;
 }
