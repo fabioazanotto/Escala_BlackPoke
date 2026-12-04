@@ -170,3 +170,17 @@ describe("utilitários", () => {
     expect(c.find((x) => x.campo === "Demissao")?.tipos).toEqual(["null", "string"]);
   });
 });
+
+describe("erroDoStatus (erro 5xx)", () => {
+  it("mostra o texto devolvido, escondendo números parecidos com CPF", async () => {
+    const { erroDoStatus } = await import("./secullum");
+    const e = erroDoStatus(500, "Falha ao gravar o CPF 123.456.789-09 no afastamento");
+    expect(e.message).toContain("erro 500");
+    expect(e.message).toContain("Falha ao gravar");
+    expect(e.message).not.toContain("123.456.789-09");
+  });
+  it("sem texto, mantém a mensagem simples", async () => {
+    const { erroDoStatus } = await import("./secullum");
+    expect(erroDoStatus(500, "").message).toBe("O Secullum respondeu com erro 500.");
+  });
+});

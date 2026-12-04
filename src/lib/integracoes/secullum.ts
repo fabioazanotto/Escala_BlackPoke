@@ -115,7 +115,9 @@ export function erroDoStatus(status: number, detalhe: string): ErroSecullum {
   if (status === 401 || status === 403) return new ErroSecullum("NAO_AUTORIZADO", "O Secullum recusou o acesso (login inválido, conta não autorizada no banco ou sem permissão).", status);
   if (status === 400) return new ErroSecullum("REQUISICAO_INVALIDA", `O Secullum não aceitou o pedido${detalhe ? `: ${detalhe}` : "."}`, status);
   if (status === 429) return new ErroSecullum("LIMITE_DE_CHAMADAS", "O Secullum pediu para esperar (limite de chamadas).", status);
-  return new ErroSecullum("ERRO_DO_SERVIDOR", `O Secullum respondeu com erro ${status}.`, status);
+  // Erro 5xx: mostra o texto que o Secullum devolveu (sem sequências de 11 dígitos, que poderiam ser CPF) para dar pista do motivo.
+  const pista = detalhe.replace(/\d[\d.\-\s]{9,}\d/g, "[número]").trim().slice(0, 200);
+  return new ErroSecullum("ERRO_DO_SERVIDOR", `O Secullum respondeu com erro ${status}${pista ? `: ${pista}` : "."}`, status);
 }
 
 /** Textos de validação de um corpo de erro do Secullum (formatos vistos: lista { Property, Message }, { Message }, { errors: { Campo: [msg] } }, texto puro). */
