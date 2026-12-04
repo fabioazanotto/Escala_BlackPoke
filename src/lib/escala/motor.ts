@@ -52,6 +52,23 @@ export function semanasDoMes(
   return semanas;
 }
 
+/**
+ * Trecho de transição: quando o mês é o primeiro sob o regime de 2 repousos e começa no meio da semana, os dias dessa semana que estão no mês
+ * (ex.: sex 01/01 a dom 03/01/2027) já seguem o regime novo. A semana toda pertence ao mês anterior (6x1), que já deu 1 repouso na parte dele;
+ * este trecho precisa dar o outro. Devolve esses dias, ou null se não há transição.
+ */
+export function trechoDeTransicao(dias: string[], diasFolga: number[], regimes: RegimeDeTrabalho[] = REGIMES_DE_TRABALHO): string[] | null {
+  const primeiro = dias[0];
+  if (!primeiro || inicioDaSemana(primeiro) === primeiro) return null;
+  const antes = regimeDaSemana(somarDias(primeiro, -1), regimes);
+  const depois = regimeDaSemana(primeiro, regimes);
+  if (antes.folgasPorSemana >= 2 || depois.folgasPorSemana < 2) return null;
+  const segunda = inicioDaSemana(primeiro);
+  if (semanasDoMes(dias, diasFolga).some((w) => w.segunda === segunda)) return null; // semana do próprio mês: já tem tratamento normal
+  const noMes = new Set(dias);
+  return Array.from({ length: 7 }, (_, i) => somarDias(segunda, i)).filter((d) => noMes.has(d));
+}
+
 // ---------------------------------------------------------------- contexto
 
 type Exigencia = { funcaoId: string; ideal: number; minimo: number };
@@ -122,8 +139,9 @@ function criarContexto(e: EntradaMotor, travados: Set<string>, fixas: Set<string
     return lista;
   };
   const regimes = e.parametros.regimes ?? REGIMES_DE_TRABALHO;
-  const regimeDaSemanaDoMes = (segunda: string) => regimeDaSemana(segunda, regimes);
-  const diaComDoisRepousos = dias.map((d) => regimeDaSemanaDoMes(inicioDaSemana(d)).folgasPorSemana >= 2);
+  // Semana que começa no mês anterior vale pelo regime do primeiro dia do mês; cada dia vale pelo regime da sua própria data.
+  const regimeDaSemanaDoMes = (segunda: string) => regimeDaSemana(segunda < dias[0] ? dias[0] : segunda, regimes);
+  const diaComDoisRepousos = dias.map((d) => regimeDaSemana(d, regimes).folgasPorSemana >= 2);
   const maxDias = numeroLegal(e, "dias_consecutivos_maximos");
   const limiteSequencia = maxDias !== null ? { limite: maxDias, peso: 5000 } : { limite: 6, peso: 20 };
   return {
@@ -433,6 +451,23 @@ function tarefasDeFolgaSemanalNovo(ctx: Contexto, celulas: Celulas): Tarefa[] {
       }
     }
   }
+  // Trecho de transição (ex.: 01 a 03/01/2027): o mês anterior (6x1) já deu 1 repouso na semana; falta 1 aqui (um domingo de descanso já conta).
+  const trecho = trechoDeTransicao(dias, e.parametros.diasFolgaSemanal, e.parametros.regimes);
+  if (trecho) {
+    const regime = ctx.regimeDaSemana(trecho[0]);
+    for (const c of ordem) {
+      const jaTem = trecho.filter((d) => {
+        const s = celulas[c.id][d];
+        return (s === "folga" && ctx.bloqueados.has(chave(c.id, d))) || s === "domingo";
+      }).length;
+      const fixos = ctx.folgaFixa.get(c.id);
+      for (let i = 0; i < regime.folgasPorSemana - 1 - jaTem; i++) {
+        const base = fixos ? trecho.filter((d) => fixos.includes(diaDaSemana(d))) : trecho;
+        const opcoes = base.filter((d) => celulas[c.id][d] === "trabalha" && !ctx.bloqueados.has(chave(c.id, d)));
+        if (opcoes.length > 0) tarefas.push({ colaboradorId: c.id, tipo: "folga", opcoes, atual: null });
+      }
+    }
+  }
   return tarefas;
 }
 
@@ -656,6 +691,23 @@ function verificarRegime(ctx: Contexto, celulas: Celulas, conflitos: Conflito[],
             data: segunda,
           });
         }
+      }
+    }
+  }
+
+  // Trecho de transição: precisa de pelo menos 1 repouso (o outro foi no mês anterior, em 6x1).
+  const trecho = trechoDeTransicao(dias, e.parametros.diasFolgaSemanal, e.parametros.regimes);
+  if (trecho) {
+    for (const c of e.colaboradores) {
+      const linha = trecho.map((d) => celulas[c.id][d]);
+      if (linha.some((s) => s === "ferias" || s === "afastamento" || s === "indisponibilidade" || s === "fora")) continue;
+      if (!linha.some(descanso)) {
+        conflitos.push({
+          codigo: "repouso_semanal",
+          mensagem: `${nome(c.id)} não tem repouso entre ${trecho[0]} e ${trecho[trecho.length - 1]}; a semana já passa a ser 5x2 (EC 141/2026) e o mês anterior só deu 1 repouso nela.`,
+          colaboradorId: c.id,
+          data: trecho[0],
+        });
       }
     }
   }

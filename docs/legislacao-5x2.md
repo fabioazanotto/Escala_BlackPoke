@@ -12,7 +12,7 @@ Análise para o gerador de escalas. **Não é parecer jurídico**: os pontos mar
 1. O sistema passa a gerar 5x2 para meses a partir de **janeiro/2027**. Dezembro/2026 continua 6x1 (por escolha da casa, inclusive 16 a 31/12).
 2. As 2 folgas da semana **nunca são seguidas**.
 3. Cada pessoa tem **1 domingo de folga por mês**, e esse domingo conta como uma das 2 folgas da semana.
-4. Sem semana de transição: a regra vale pela **segunda-feira** da semana. A primeira semana 5x2 é a de segunda 04/01/2027.
+4. O 5x2 vale já em **sexta 01/01/2027**, sem semana de transição separada. A semana de 28/12 a 03/01 é do mês de dezembro (6x1, 1 repouso); o trecho de 01 a 03/01 recebe o 2º repouso na escala de janeiro (`trechoDeTransicao`). A partir de segunda 04/01 as semanas são 5x2 inteiras. Dezembro continua 6x1, inclusive 28 a 31/12.
 5. Carga: **42 h semanais** (5 × 8h24 líquidas), 40 h a partir de 16/12/2027.
 6. Regra de domingo alternado para mulheres (CLT, art. 386): **não implementada**, por decisão do dono. O texto compilado do Planalto ainda mostra o artigo em vigor. **Validar com o contador.**
 

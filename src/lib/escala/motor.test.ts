@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avaliarEscala, diasDoMes, gerarEscala, semanasDoMes, sugerirAjustes } from "./motor";
+import { avaliarEscala, diasDoMes, gerarEscala, semanasDoMes, sugerirAjustes, trechoDeTransicao } from "./motor";
 import type { ColaboradorMotor, CoberturaMotor, EntradaMotor, ResultadoMotor } from "./tipos";
 
 // Funções fictícias, só para teste (não são dados reais).
@@ -305,6 +305,21 @@ describe("regime 5x2 (EC 141/2026), a partir de janeiro/2027", () => {
     for (const c of equipe) expect(contar(r, c.id, "domingo")).toBe(1);
     // A semana do domingo de descanso não ganha uma 3ª folga.
     for (const c of equipe) for (const sem of semanasInteiras(r)) expect(sem.filter((d) => repouso(r, c.id, d)).length).toBe(2);
+  });
+
+  it("sexta 01/01/2027 já é 5x2: cada pessoa tem 1 repouso entre 01 e 03/01 (o outro foi dado em dezembro)", () => {
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1 }));
+    for (const c of equipe) expect(["2027-01-01", "2027-01-02", "2027-01-03"].filter((d) => repouso(r, c.id, d)).length).toBe(1);
+    expect(r.conflitos.filter((x) => x.codigo === "repouso_semanal")).toEqual([]);
+  });
+
+  it("trecho de transição: sem repouso entre 01 e 03/01 vira conflito; mês que começa em segunda não tem trecho", () => {
+    const travas = ["2027-01-01", "2027-01-02", "2027-01-03"].map((data) => ({ colaboradorId: equipe[0].id, data, situacao: "trabalha" as const }));
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1, travas }));
+    expect(r.conflitos.some((x) => x.codigo === "repouso_semanal" && x.colaboradorId === equipe[0].id && x.data === "2027-01-01")).toBe(true);
+    expect(trechoDeTransicao(diasDoMes(2027, 2), [1, 2, 3])).toBeNull(); // 01/02/2027 é segunda
+    expect(trechoDeTransicao(diasDoMes(2027, 1), [1, 2, 3])).toEqual(["2027-01-01", "2027-01-02", "2027-01-03"]);
+    expect(trechoDeTransicao(diasDoMes(2026, 12), [1, 2, 3])).toBeNull();
   });
 
   it("é determinística", () => {
