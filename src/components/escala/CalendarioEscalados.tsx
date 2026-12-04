@@ -45,8 +45,8 @@ export function CalendarioEscalados({
   const deslocamento = (paraData(dias[0]).getDay() + 6) % 7; // semana começa na segunda
 
   return (
-    <div className="overflow-x-auto">
-      <div className="min-w-[860px]">
+    <div className="rolagem overflow-x-auto">
+      <div className="larg-impressao min-w-[860px]">
         <div className="grid grid-cols-7 gap-px rounded-t-xl border border-b-0 border-neutral-200 bg-neutral-200 text-center text-xs font-semibold text-neutral-600">
           {SEMANA.map((s) => (
             <div key={s} className="bg-neutral-50 py-2">{s}</div>
@@ -66,7 +66,7 @@ export function CalendarioEscalados({
                 key={d}
                 onClick={() => aoClicarDia(d)}
                 aria-label={`${dataBR(d)}: ${fechado ? "unidade sem funcionamento" : `${e.dia.length} no dia e ${e.noite.length} na noite`}`}
-                className={`flex min-h-28 flex-col gap-2 bg-white p-2 text-left text-xs hover:bg-neutral-50 ${selecionado ? "outline outline-2 -outline-offset-2 outline-neutral-900" : ""}`}
+                className={`cel-imp flex min-h-28 flex-col gap-2 bg-white p-2 text-left text-xs hover:bg-neutral-50 ${selecionado ? "outline outline-2 -outline-offset-2 outline-neutral-900" : ""}`}
               >
                 <span className="flex items-center justify-between">
                   <span className={`text-sm font-semibold ${paraData(d).getDay() === 0 ? "text-purple-800" : ""}`}>{d.slice(8)}</span>

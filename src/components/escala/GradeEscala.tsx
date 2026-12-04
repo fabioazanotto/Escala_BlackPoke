@@ -29,7 +29,7 @@ export function GradeEscala({
   transferidos?: Transferido[];
 }) {
   return (
-    <div className="overflow-x-auto rounded-2xl border border-neutral-200 bg-white">
+    <div className="rolagem overflow-x-auto rounded-2xl border border-neutral-200 bg-white">
       <table className="border-collapse text-xs">
         <thead>
           <tr>

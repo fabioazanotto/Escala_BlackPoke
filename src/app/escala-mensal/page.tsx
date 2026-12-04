@@ -20,6 +20,26 @@ import { dimensionar } from "@/lib/escala/dimensionamento";
 import { avaliarEscala, diasDoMes, gerarEscala } from "@/lib/escala/motor";
 import type { Celulas, Situacao, Trava } from "@/lib/escala/tipos";
 
+
+// Impressão da escala (grade, calendário ou escalados): só a área da escala, em A4 paisagem. Pode ocupar mais de uma página; dias e linhas não são cortados ao meio.
+const CSS_IMPRESSAO = `
+@media print {
+  @page { size: A4 landscape; margin: 8mm; }
+  body * { visibility: hidden !important; }
+  .area-impressao, .area-impressao * { visibility: visible !important; }
+  .area-impressao { position: absolute; left: 0; top: 0; width: 100%; background: #fff; }
+  .area-impressao, .area-impressao * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .area-impressao .so-impressao { display: block !important; }
+  .area-impressao .rolagem { overflow: visible !important; border-radius: 0 !important; }
+  .area-impressao .larg-impressao { min-width: 0 !important; }
+  .area-impressao table { width: 100%; font-size: 9px; }
+  .area-impressao thead { display: table-header-group; }
+  .area-impressao tr, .area-impressao .cel-imp { break-inside: avoid; page-break-inside: avoid; }
+  .area-impressao tbody button { height: 22px !important; min-width: 0 !important; }
+  .area-impressao tbody td:first-child { position: static !important; }
+  .area-impressao .cel-imp { min-height: 70px !important; font-size: 9px !important; }
+}`;
+
 type Visao = "grade" | "calendario" | "escalados";
 
 export default function EscalaMensal() {
@@ -197,6 +217,23 @@ export default function EscalaMensal() {
     }
   }
 
+  const nomeUnidade = unidades.find((u) => u.id === unidadeId)?.nome ?? "";
+  const mesPorExtenso = mesValido ? new Date(ano, mes - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }) : mesAno;
+  const rotuloVisao = visao === "grade" ? "Grade" : visao === "calendario" ? "Calendário" : "Escalados";
+
+  /** Abre a impressão do navegador. O título da página vira o nome sugerido do PDF. */
+  function imprimir(comoPdf: boolean) {
+    if (comoPdf) window.alert("Na janela que vai abrir, escolha “Salvar como PDF” em Destino (ou Impressora).");
+    const antes = document.title;
+    document.title = `Escala ${nomeUnidade} ${mesAno} ${rotuloVisao}`;
+    const restaurar = () => {
+      document.title = antes;
+      window.removeEventListener("afterprint", restaurar);
+    };
+    window.addEventListener("afterprint", restaurar);
+    window.print();
+  }
+
   const mudarUnidadeOuMes = () => {
     setAviso(null);
     setDiaAberto(null);
@@ -205,6 +242,7 @@ export default function EscalaMensal() {
 
   return (
     <div className="space-y-4">
+      <style>{CSS_IMPRESSAO}</style>
       <CabecalhoPagina titulo="Escala do mês">
         <SeletorUnidade filtro unidades={unidades} valor={unidadeId} aoMudar={(id) => { mudarUnidadeOuMes(); setUnidadeId(id); }} />
         <input aria-label="Mês" className="filtro" type="month" value={mesAno} onChange={(e) => { mudarUnidadeOuMes(); setMesAno(e.target.value); }} />
@@ -348,6 +386,8 @@ export default function EscalaMensal() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <input className="filtro w-56" placeholder="Filtrar colaborador" aria-label="Filtrar colaborador" value={busca} onChange={(e) => setBusca(e.target.value)} />
+                    <button className="botao-secundario !py-2" onClick={() => imprimir(false)}>Imprimir</button>
+                    <button className="botao-secundario !py-2" onClick={() => imprimir(true)}>Exportar PDF</button>
                     {dados.escala && (
                       <button className="botao-secundario !py-2" onClick={() => setHistorico(true)}>
                         <Icone nome="historico" tamanho={16} className="mr-1.5" />
@@ -365,6 +405,18 @@ export default function EscalaMensal() {
                   {podeEditar && <span className="text-neutral-600">{visao === "grade" ? "Clique numa célula para alterar." : "Clique num dia para ver e alterar."}</span>}
                 </div>
 
+                <div className="area-impressao space-y-3">
+                <div className="so-impressao hidden">
+                  <p className="text-lg font-bold capitalize">Escala {mesPorExtenso} · {nomeUnidade}</p>
+                  <p className="text-xs text-neutral-600">Visão: {rotuloVisao} · impresso em {new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</p>
+                  {visao !== "escalados" && (
+                    <p className="mt-1 flex flex-wrap gap-1 text-[10px]">
+                      {(Object.keys(CELULA) as Situacao[]).filter((x) => x !== "trabalha").map((x) => (
+                        <span key={x} className={`rounded px-1.5 py-0.5 ${CELULA[x].classe}`}>{CELULA[x].letra} {CELULA[x].nome}</span>
+                      ))}
+                    </p>
+                  )}
+                </div>
                 {visao === "grade" ? (
                   <GradeEscala
                     dias={dias}
@@ -382,6 +434,7 @@ export default function EscalaMensal() {
                 ) : (
                   <CalendarioEscala dias={dias} resultado={resultado} nomes={dados.nomes} filtro={filtroIds} diaSelecionado={diaAberto} aoClicarDia={setDiaAberto} />
                 )}
+                </div>
               </section>
 
               {diaAberto && (
