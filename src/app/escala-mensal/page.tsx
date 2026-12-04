@@ -14,10 +14,12 @@ import { Icone } from "@/components/Icones";
 import { useSessao } from "@/components/Sessao";
 import { SeletorUnidade, useUnidades } from "@/components/SeletorUnidade";
 import { DIAS_SEMANA_CURTO, dataBR, hojeISO, paraData } from "@/lib/datas";
+import { ehRH } from "@/lib/acesso";
 import { rotuloFuncao } from "@/lib/funcoes";
 import { carregarDados, ROTULO_STATUS, type Dados } from "@/lib/escala/carregar";
 import { dimensionar } from "@/lib/escala/dimensionamento";
 import { avaliarEscala, diasDoMes, gerarEscala } from "@/lib/escala/motor";
+import { escalaPublicada, textoConfirmarPublicacao, textoConfirmarReabertura, ultimaPublicacao } from "@/lib/escala/publicacao";
 import type { Celulas, Situacao, Trava } from "@/lib/escala/tipos";
 
 
@@ -58,6 +60,8 @@ export default function EscalaMensal() {
   const [diaAberto, setDiaAberto] = useState<string | null>(null);
   const [edicao, setEdicao] = useState<PedidoEdicao | null>(null);
   const [historico, setHistorico] = useState(false);
+  const [publicacao, setPublicacao] = useState<{ quando: string; quem: string | null } | null>(null);
+  const [mudandoEstado, setMudandoEstado] = useState(false);
 
   const [ano, mes] = mesAno.split("-").map(Number);
   const mesValido = Number.isInteger(ano) && Number.isInteger(mes) && mes >= 1 && mes <= 12;
@@ -104,6 +108,37 @@ export default function EscalaMensal() {
     carregar();
   }, [carregar]);
 
+  // Quem publicou e quando (vem da auditoria; se não der para ler, só não mostra).
+  const escalaId = dados?.escala?.id ?? null;
+  const statusEscala = dados?.escala?.status ?? null;
+  useEffect(() => {
+    if (!escalaId || !escalaPublicada(statusEscala)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPublicacao(null);
+      return;
+    }
+    let cancelado = false;
+    (async () => {
+      try {
+        const db = supabase();
+        const { data } = await db.from("auditoria").select("usuario_id, criado_em, antes, depois").eq("tabela", "escalas_mensais").eq("registro_id", escalaId).order("criado_em", { ascending: false }).limit(50);
+        const p = ultimaPublicacao((data ?? []) as Parameters<typeof ultimaPublicacao>[0]);
+        if (!p) {
+          if (!cancelado) setPublicacao(null);
+          return;
+        }
+        let quem: string | null = null;
+        if (p.usuarioId) quem = (await db.from("perfis").select("nome").eq("id", p.usuarioId).maybeSingle()).data?.nome ?? null;
+        if (!cancelado) setPublicacao({ quando: p.quando, quem });
+      } catch {
+        if (!cancelado) setPublicacao(null);
+      }
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, [escalaId, statusEscala]);
+
   const entrada = useMemo(() => (dados ? { ...dados.entrada, travas } : null), [dados, travas]);
   const resultado = useMemo(() => (entrada && celulas ? avaliarEscala(entrada, celulas) : null), [entrada, celulas]);
   const travados = useMemo(() => new Set(resultado?.travados ?? []), [resultado]);
@@ -111,7 +146,8 @@ export default function EscalaMensal() {
 
   // Ajuste manual vale em qualquer estado, inclusive depois de publicada (fica registrado no histórico). Gerar de novo só antes de publicar.
   const podeEditar = !!dados?.escala;
-  const publicada = !!dados?.escala && ["publicada", "publicada_com_alteracoes"].includes(dados.escala.status);
+  const publicada = !!dados?.escala && escalaPublicada(dados.escala.status);
+  const podePublicar = ehRH(perfil); // RH e administradores; a gerência só consulta
   const bloqueada = publicada;
 
   const funcaoNome = useCallback(
@@ -162,12 +198,38 @@ export default function EscalaMensal() {
         const { error } = await db.from("escala_dias").upsert(linhas.slice(i, i + 400), { onConflict: "escala_id,colaborador_id,data" });
         if (error) throw error;
       }
-      setAviso("Escala gerada como rascunho. Ela só vale depois de publicada (etapa seguinte).");
+      setAviso("Escala gerada como rascunho. Ela só vale como fixa depois de publicada: use “Publicar escala”.");
       await carregar();
     } catch (ex) {
       setErro(`Não foi possível gerar: ${(ex as { message?: string }).message ?? String(ex)}`);
     }
     setGerando(false);
+  }
+
+  /** Publica (rascunho/em revisão → publicada) ou reabre (publicada → rascunho). Só muda o status; a escala em si não é tocada. */
+  async function mudarEstado(publicar: boolean) {
+    if (!dados?.escala || !resultado) return;
+    const resumo = { mesPorExtenso, unidade: nomeUnidade };
+    const diasComDeficit = new Set(resultado.cobertura.filter((x) => x.estado === "deficit").map((x) => x.data)).size;
+    const texto = publicar ? textoConfirmarPublicacao({ ...resumo, conflitos: resultado.conflitos.length, diasComDeficit }) : textoConfirmarReabertura(resumo);
+    if (!window.confirm(texto)) return;
+    setMudandoEstado(true);
+    setErro(null);
+    setAviso(null);
+    const { data, error } = await supabase()
+      .from("escalas_mensais")
+      .update({ status: publicar ? "publicada" : "rascunho" })
+      .eq("id", dados.escala.id)
+      .in("status", publicar ? ["rascunho", "em_revisao"] : ["publicada", "publicada_com_alteracoes"])
+      .select("id");
+    setMudandoEstado(false);
+    if (error) return setErro(`Não foi possível ${publicar ? "publicar" : "reabrir"}: ${error.message}`);
+    if (!data || data.length === 0) {
+      setErro("O estado da escala já tinha mudado. Atualizei a tela.");
+    } else {
+      setAviso(publicar ? "Escala publicada. Ela agora vale como a escala fixa do mês." : "Escala reaberta como rascunho. Você pode gerá-la de novo.");
+    }
+    await carregar();
   }
 
   async function salvarEdicao(nova: Situacao, motivo: string, travar: boolean) {
@@ -258,13 +320,26 @@ export default function EscalaMensal() {
             <p>
               <strong>{dados.entrada.colaboradores.length}</strong> colaboradores ativos.{" "}
               {dados.escala ? <>Estado: <strong>{ROTULO_STATUS[dados.escala.status]}</strong>.</> : "Ainda não há escala para este mês."}
+              {publicacao && <span className="text-neutral-700"> Publicada em {new Date(publicacao.quando).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}{publicacao.quem ? ` por ${publicacao.quem}` : ""}.</span>}
               {bloqueada && <span className="text-amber-800"> Já publicada: não pode ser gerada de novo, mas você pode ajustar dias na grade ou no calendário; cada alteração fica no histórico.</span>}
             </p>
-            {!bloqueada && (
-              <button className="botao" onClick={gerar} disabled={gerando || dados.entrada.colaboradores.length === 0}>
-                {gerando ? "Gerando…" : dados.escala ? "Gerar novamente (mantém as folgas travadas)" : "Gerar escala do mês"}
-              </button>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {!bloqueada && (
+                <button className="botao" onClick={gerar} disabled={gerando || dados.entrada.colaboradores.length === 0}>
+                  {gerando ? "Gerando…" : dados.escala ? "Gerar novamente (mantém as folgas travadas)" : "Gerar escala do mês"}
+                </button>
+              )}
+              {dados.escala && !bloqueada && podePublicar && (
+                <button className="botao" onClick={() => mudarEstado(true)} disabled={mudandoEstado || gerando}>
+                  {mudandoEstado ? "Publicando…" : "Publicar escala"}
+                </button>
+              )}
+              {bloqueada && podePublicar && (
+                <button className="botao-secundario" onClick={() => mudarEstado(false)} disabled={mudandoEstado}>
+                  {mudandoEstado ? "Reabrindo…" : "Reabrir como rascunho"}
+                </button>
+              )}
+            </div>
           </div>
 
           {necessidades.length > 0 && (

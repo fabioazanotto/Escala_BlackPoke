@@ -1,5 +1,6 @@
 "use client";
 
+import { escalaPublicada } from "@/lib/escala/publicacao";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ATUALIZAR_A_CADA_S, INTERVALO_ALERTA_MIN } from "@/config/ponto";
@@ -263,7 +264,7 @@ export function VisaoAoVivo() {
     };
   }, [atualizar]);
 
-  const emRascunho = painel?.escalaStatus.filter((s) => s.status !== "publicada").map((s) => s.unidade) ?? [];
+  const emRascunho = painel?.escalaStatus.filter((s) => !escalaPublicada(s.status)).map((s) => s.unidade) ?? [];
 
   return (
     <div className="space-y-4">

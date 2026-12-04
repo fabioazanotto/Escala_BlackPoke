@@ -1,5 +1,6 @@
 "use client";
 
+import { escalaPublicada } from "@/lib/escala/publicacao";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CabecalhoPagina } from "@/components/CabecalhoPagina";
@@ -80,7 +81,7 @@ export default function VisaoGeralRH() {
       lista.push({ icone: "info", texto: "Ainda não há escala para este mês. Gere o rascunho para ver a cobertura.", href: "/escala-mensal" });
       return lista;
     }
-    if (dados.escala && dados.escala.status !== "publicada") {
+    if (dados.escala && !escalaPublicada(dados.escala.status)) {
       lista.push({ icone: "info", texto: `Escala em “${ROTULO_STATUS[dados.escala.status]}”: revise e publique quando estiver pronta.`, href: "/escala-mensal" });
     }
     if (resultado.conflitos.length > 0) {

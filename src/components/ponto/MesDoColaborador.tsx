@@ -1,5 +1,6 @@
 "use client";
 
+import { escalaPublicada } from "@/lib/escala/publicacao";
 import { useCallback, useEffect, useState } from "react";
 import { COLUNAS_OFICIAIS, dataBR, montarCsv, observacoesDoDia } from "@/lib/ponto/csv";
 import { posicionar } from "@/lib/ponto/aoVivo";
@@ -246,7 +247,7 @@ export function MesDoColaboradorTela({ inicialFuncionario, inicialMes }: { inici
                 {dados.colaborador ? "Não há escala do BlackPoke para este mês." : "Este funcionário não está vinculado a um colaborador do BlackPoke."} Por isso o app <strong>não declara faltas</strong> aqui: um dia sem batida pode ter sido folga. As faltas e os atrasos desse mês vêm do <strong>cálculo oficial do Secullum</strong> (coluna à direita).
               </p>
             )}
-            {dados.escala.existe && dados.escala.status && dados.escala.status !== "publicada" && <p className="mt-2 rounded-lg bg-neutral-100 p-2 text-sm text-neutral-700">A escala deste mês ainda não foi publicada (está em rascunho): pode mudar.</p>}
+            {dados.escala.existe && dados.escala.status && !escalaPublicada(dados.escala.status) && <p className="mt-2 rounded-lg bg-neutral-100 p-2 text-sm text-neutral-700">A escala deste mês ainda não foi publicada (está em rascunho): pode mudar.</p>}
             {dados.avisoOficial && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">Não consegui o cálculo oficial do Secullum agora ({dados.avisoOficial}). Os demais dados estão corretos.</p>}
           </section>
 
