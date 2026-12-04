@@ -246,9 +246,10 @@ async function afastamento(db: SupabaseClient, quem: Quem, pedido: Extract<Pedid
   if (!pedido.confirmar) return { modoTeste: MODO_TESTE_ESCRITA, previa };
 
   let falha: unknown = null;
+  let respostaPost: { status: number; corpo: unknown } | null = null;
   for (const dataInclusao of formatosDataInclusao(agoraNoBrasil())) {
     try {
-      await p.escrita.escrever("POST", "FuncionariosAfastamentos", { corpo: corpoAfastamento(p.cpfSecullum, pedido.inicio, pedido.fim, just.abreviada, motivo, dataInclusao) });
+      respostaPost = await p.escrita.escrever("POST", "FuncionariosAfastamentos", { corpo: corpoAfastamento(p.cpfSecullum, pedido.inicio, pedido.fim, just.abreviada, motivo, dataInclusao) });
       falha = null;
       break;
     } catch (e) {
@@ -261,11 +262,21 @@ async function afastamento(db: SupabaseClient, quem: Quem, pedido: Extract<Pedid
     await registrar(db, quem, p, "afastamento", pedido.inicio, pedido.fim, { justificativa: just.abreviada }, "erro", msg);
     throw new ErroEscrita(msg);
   }
-  const depois = await lerAfastamentosDe(p, pedido.inicio, pedido.fim).catch(() => null);
+  const brutosDepois = await lerAfastamentosBrutos(p, pedido.inicio, pedido.fim).catch(() => null);
+  const depois = brutosDepois === null ? null : lerAfastamentos(brutosDepois, p.cpf);
   const conferido = depois !== null && depois.some((a) => a.inicio === pedido.inicio && a.fim === pedido.fim);
   invalidar(p);
   const mensagem = conferido ? "Afastamento lançado e conferido no Secullum." : "Lancei no Secullum, mas não consegui conferir agora. Abra o cadastro no Secullum para ver.";
-  await registrar(db, quem, p, "afastamento", pedido.inicio, pedido.fim, { justificativa: just.abreviada, conferido }, "ok", mensagem);
+  // Pistas para diagnóstico quando não confere (sem CPF nem nomes): o que o Secullum respondeu ao gravar e o que a releitura devolveu.
+  const semNumeros = (t: string) => t.replace(/\d[\d.\-\s]{9,}\d/g, "[número]").slice(0, 300);
+  const lista = Array.isArray(brutosDepois) ? brutosDepois : [];
+  const pistas = conferido ? {} : {
+    respostaStatus: respostaPost?.status ?? null,
+    respostaCorpo: respostaPost?.corpo == null ? null : semNumeros(JSON.stringify(respostaPost.corpo)),
+    releituraRegistros: brutosDepois === null ? null : lista.length,
+    releituraDoFuncionario: depois === null ? null : depois.length,
+  };
+  await registrar(db, quem, p, "afastamento", pedido.inicio, pedido.fim, { justificativa: just.abreviada, conferido, ...pistas }, "ok", mensagem);
   return { modoTeste: MODO_TESTE_ESCRITA, resultado: { ok: true, mensagem, avisos: [] } };
 }
 
