@@ -553,6 +553,36 @@ function otimizar(ctx: Contexto, celulas: Celulas, tarefas: Tarefa[]): void {
         }
       }
     }
+    // Troca de dias entre duas pessoas: resolve o que uma folga sozinha não resolve (ex.: A só pode trocar para o dia que B ocupa e vice-versa).
+    for (let i = 0; i < tarefas.length; i++) {
+      const a = tarefas[i];
+      if (!a.atual) continue;
+      for (let j = i + 1; j < tarefas.length; j++) {
+        const b = tarefas[j];
+        if (!b.atual || !a.atual || a.tipo !== b.tipo || a.colaboradorId === b.colaboradorId || a.atual === b.atual) continue;
+        if (!ctx.separadas.has(a.colaboradorId) && !ctx.separadas.has(b.colaboradorId)) continue; // as regras de "não folgam juntos" são o que prende as folgas
+        const diaA: string = a.atual;
+        const diaB: string = b.atual;
+        if (!a.opcoes.includes(diaB) || !b.opcoes.includes(diaA)) continue;
+        if (celulas[a.colaboradorId][diaB] !== "trabalha" || celulas[b.colaboradorId][diaA] !== "trabalha") continue;
+        celulas[a.colaboradorId][diaA] = "trabalha";
+        celulas[b.colaboradorId][diaB] = "trabalha";
+        celulas[a.colaboradorId][diaB] = marca(a);
+        celulas[b.colaboradorId][diaA] = marca(b);
+        const c = folgaJuntaProibida(ctx, celulas, a.colaboradorId, diaB) || folgaJuntaProibida(ctx, celulas, b.colaboradorId, diaA) ? Infinity : custo(ctx, celulas);
+        if (c < atual - 1e-9) {
+          atual = c;
+          a.atual = diaB;
+          b.atual = diaA;
+          melhorou = true;
+        } else {
+          celulas[a.colaboradorId][diaB] = "trabalha";
+          celulas[b.colaboradorId][diaA] = "trabalha";
+          celulas[a.colaboradorId][diaA] = marca(a);
+          celulas[b.colaboradorId][diaB] = marca(b);
+        }
+      }
+    }
     if (!melhorou) break;
   }
 }
@@ -914,17 +944,40 @@ function montarResultado(ctx: Contexto, celulas: Celulas, avisosIniciais: string
   };
 }
 
+/** Alguma pessoa com duas folgas (ou domingo de descanso) em dias seguidos, nos dias sob o regime de 2 repousos? */
+function temFolgasSeguidas(ctx: Contexto, celulas: Celulas): boolean {
+  for (const c of ctx.e.colaboradores) {
+    for (let i = 0; i + 1 < ctx.dias.length; i++) {
+      if (ctx.diaComDoisRepousos[i] && descansa(celulas[c.id][ctx.dias[i]]) && descansa(celulas[c.id][ctx.dias[i + 1]])) return true;
+    }
+  }
+  return false;
+}
+
 /** Gera a proposta do mês respeitando ausências e travas. */
 export function gerarEscala(entrada: EntradaMotor): ResultadoMotor {
   const dias = diasDoMes(entrada.ano, entrada.mes);
   const { celulas, travados, fixas } = celulasBase(entrada, dias);
   const ctx = criarContexto(entrada, travados, fixas);
-  const avisos: string[] = [];
   ctx.virtual = true; // durante a otimização, uma dobra possível já conta na cobertura
+  let avisos: string[] = [];
   if (ctx.regimeNovo) {
     // 5x2: primeiro o domingo de descanso do mês, depois as folgas da semana (o domingo já conta como uma delas).
-    otimizar(ctx, celulas, tarefasDeDomingo(ctx, celulas, avisos));
-    otimizar(ctx, celulas, tarefasDeFolgaSemanalNovo(ctx, celulas));
+    // Várias tentativas começando por pontos diferentes (sempre as mesmas): fica a de menor custo. Isso evita ficar preso em folgas seguidas.
+    const tentativas = Math.min(8, Math.max(1, entrada.colaboradores.length));
+    let melhor: { cel: Celulas; av: string[]; custo: number } | null = null;
+    for (let k = 0; k < tentativas; k++) {
+      const cel: Celulas = Object.fromEntries(Object.entries(celulas).map(([id, linha]) => [id, { ...linha }]));
+      const av: string[] = [];
+      const girar = <T,>(lista: T[]) => (lista.length === 0 ? lista : [...lista.slice((k * 7) % lista.length), ...lista.slice(0, (k * 7) % lista.length)]);
+      otimizar(ctx, cel, girar(tarefasDeDomingo(ctx, cel, av)));
+      otimizar(ctx, cel, girar(tarefasDeFolgaSemanalNovo(ctx, cel)));
+      const c = custo(ctx, cel);
+      if (!melhor || c < melhor.custo - 1e-9) melhor = { cel, av, custo: c };
+      if (!temFolgasSeguidas(ctx, cel)) break; // já está boa: não precisa tentar de novo
+    }
+    for (const [id, linha] of Object.entries(melhor!.cel)) celulas[id] = linha;
+    avisos = melhor!.av;
   } else {
     otimizar(ctx, celulas, montarTarefas(ctx, celulas, avisos));
   }

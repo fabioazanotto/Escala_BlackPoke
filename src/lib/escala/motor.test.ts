@@ -416,3 +416,29 @@ describe('regra "nunca folgam no mesmo dia" (folgas_separadas)', () => {
     expect(r.conflitos.some((x) => x.codigo === "folgas_juntas")).toBe(false);
   });
 });
+
+describe("unidade pequena com várias regras de não folgar juntos (caso da Praia Grande, janeiro/2027)", () => {
+  const CX = "f-cx", AJ = "f-aj", EXPD = "f-exp";
+  const c = (id: string, nome: string, turno: "dia" | "noite", f: string) => ({ id, nome, turno, funcaoPrincipalId: f, funcoesAdicionais: [], admissao: null, desligamento: null });
+  const equipe = [c("ale", "Ale", "noite", EXPD), c("bru", "Bru", "dia", AJ), c("cle", "Cle", "noite", AJ), c("joa", "Joa", "noite", AJ), c("dav", "Dav", "dia", CX), c("raf", "Raf", "noite", CX), c("edu", "Edu", "dia", AJ), c("fel", "Fel", "noite", AJ)];
+  const cb = (turno: "dia" | "noite", f: string, ideal: number, min: number | null) => ({ turno, funcaoId: f, diaSemana: null, ideal, minimoReduzido: min });
+  const base = entrada(equipe, [cb("dia", CX, 1, 1), cb("dia", AJ, 2, null), cb("noite", CX, 1, 1), cb("noite", EXPD, 1, 1), cb("noite", AJ, 2, 1)], {
+    ano: 2027, mes: 1, parametros: { diasFolgaSemanal: [1, 2, 3, 4], domingosPorMes: 1, legais: [] },
+    regras: [
+      { tipo: "folgas_separadas", colaboradorA: "bru", colaboradorB: "joa" },
+      { tipo: "folgas_separadas", colaboradorA: "fel", colaboradorB: "cle" },
+      { tipo: "folgas_separadas", colaboradorA: "dav", colaboradorB: "raf" },
+    ],
+  });
+
+  it("nenhuma folga seguida e nenhum par folga junto", () => {
+    const r = gerarEscala(base);
+    expect(r.conflitos.filter((x) => x.codigo === "folgas_seguidas" || x.codigo === "folgas_juntas" || x.codigo === "repouso_semanal")).toEqual([]);
+    for (const [a, b] of [["bru", "joa"], ["fel", "cle"], ["dav", "raf"]]) {
+      for (const d of r.dias) expect([r.celulas[a][d], r.celulas[b][d]].every((s) => s === "folga" || s === "domingo")).toBe(false);
+    }
+  });
+  it("continua determinística", () => {
+    expect(gerarEscala(base).celulas).toEqual(gerarEscala(base).celulas);
+  });
+});
