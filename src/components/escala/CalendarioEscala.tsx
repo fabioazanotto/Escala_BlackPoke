@@ -2,13 +2,10 @@
 
 import { Icone } from "@/components/Icones";
 import { dataBR, paraData } from "@/lib/datas";
+import { nomeCurto } from "@/lib/escala/nomes";
 import type { ResultadoMotor } from "@/lib/escala/tipos";
 
 const SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
-
-function primeiroNome(nome: string) {
-  return nome.split(" ")[0];
-}
 
 export function CalendarioEscala({
   dias,
@@ -26,6 +23,7 @@ export function CalendarioEscala({
   aoClicarDia: (data: string) => void;
 }) {
   const deslocamento = (paraData(dias[0]).getDay() + 6) % 7; // semana começa na segunda
+  const todosRotulos = [...nomes.values()];
   const ids = Object.keys(resultado.celulas).filter((id) => !filtro || filtro.has(id));
 
   const resumoDoDia = (d: string) => {
@@ -37,7 +35,7 @@ export function CalendarioEscala({
       reduzida += Math.max(0, x.ideal - Math.max(x.presentes, x.minimo));
     }
     const nomesDe = (situacao: string) =>
-      ids.filter((id) => resultado.celulas[id][d] === situacao).map((id) => primeiroNome(nomes.get(id) ?? "?"));
+      ids.filter((id) => resultado.celulas[id][d] === situacao).map((id) => nomeCurto(nomes.get(id) ?? "?", todosRotulos));
     const ausentes = ids.filter((id) => ["ferias", "afastamento", "indisponibilidade"].includes(resultado.celulas[id][d])).length;
     const trabalham = Object.keys(resultado.celulas).filter((id) => resultado.celulas[id][d] === "trabalha").length;
     return { faltando, reduzida, folgas: nomesDe("folga"), domingos: nomesDe("domingo"), dobras: nomesDe("dobra"), ausentes, trabalham };

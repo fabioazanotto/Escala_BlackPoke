@@ -2,6 +2,7 @@
 
 import { supabase } from "@/lib/supabase";
 import { diasDoMes } from "@/lib/escala/motor";
+import { rotulosDeExibicao } from "@/lib/escala/nomes";
 import { regraDoBanco } from "@/lib/escala/regras";
 import type { Celulas, EntradaMotor, RegraMotor, Situacao, Trava } from "@/lib/escala/tipos";
 import type { Funcao } from "@/lib/tipos";
@@ -34,7 +35,7 @@ export async function carregarDados(unidadeId: string, ano: number, mes: number)
   const fim = dias[dias.length - 1];
 
   const [c, f, k, j, p, e, rg] = await Promise.all([
-    db.from("colaboradores").select("id, nome, turno, funcao_principal_id, data_admissao, data_desligamento").eq("unidade_id", unidadeId).eq("ativo", true).order("nome"),
+    db.from("colaboradores").select("id, nome, nome_completo, turno, funcao_principal_id, data_admissao, data_desligamento").eq("unidade_id", unidadeId).eq("ativo", true).order("nome"),
     db.from("funcoes").select("id, unidade_id, nome, operacao, ativa").eq("unidade_id", unidadeId),
     db.from("cobertura").select("turno, funcao_id, dia_semana, ideal, minimo_reduzido").eq("unidade_id", unidadeId),
     db.from("jornadas").select("turno, hora_inicio, hora_fim, intervalo_minutos").eq("unidade_id", unidadeId),
@@ -91,12 +92,14 @@ export async function carregarDados(unidadeId: string, ano: number, mes: number)
     }
   }
 
+  // Quem tem o mesmo primeiro nome de outra pessoa da unidade aparece com o sobrenome (ver nomes.ts).
+  const rotulos = rotulosDeExibicao((c.data ?? []).map((x) => ({ id: x.id, nome: x.nome, nomeCompleto: x.nome_completo })));
   const entrada: EntradaMotor = {
     ano,
     mes,
     colaboradores: (c.data ?? []).map((x) => ({
       id: x.id,
-      nome: x.nome,
+      nome: rotulos.get(x.id) ?? x.nome,
       turno: x.turno,
       funcaoPrincipalId: x.funcao_principal_id,
       funcoesAdicionais: (extras.data ?? []).filter((y) => y.colaborador_id === x.id).map((y) => y.funcao_id),
