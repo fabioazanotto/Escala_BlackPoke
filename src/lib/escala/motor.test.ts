@@ -91,8 +91,10 @@ describe("regras de folga", () => {
   });
 
   it("funciona em fevereiro de 28 e de 29 dias", () => {
-    const f27 = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 2 }));
-    const f28 = gerarEscala(entrada(equipe, cobertura, { ano: 2028, mes: 2 }));
+    // Regime antigo (6x1) forçado: as datas de 2027 e 2028 já caem no regime novo (5x2), testado mais abaixo.
+    const antigo = { diasFolgaSemanal: [1, 2, 3], domingosPorMes: 1, legais: [], regimes: [{ desde: "2000-01-01", folgasPorSemana: 1, horasSemanaisMax: null }] };
+    const f27 = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 2, parametros: antigo }));
+    const f28 = gerarEscala(entrada(equipe, cobertura, { ano: 2028, mes: 2, parametros: antigo }));
     expect(f27.dias).toHaveLength(28);
     expect(f28.dias).toHaveLength(29);
     expect(contar(f27, equipe[0].id, "folga")).toBe(4);
@@ -269,5 +271,79 @@ describe("regras trabalhistas", () => {
     const r = avaliarEscala(entrada(equipe, cobertura), editada);
     expect(r.resumo.folgasProgramadas).toBeGreaterThan(base.resumo.folgasProgramadas);
     expect(r.resumo.diasComDeficit).toBeGreaterThan(base.resumo.diasComDeficit);
+  });
+});
+
+describe("regime 5x2 (EC 141/2026), a partir de janeiro/2027", () => {
+  const equipe = [
+    pessoa("Ana", "dia", CAIXA), pessoa("Bia", "dia", CAIXA), pessoa("Caio", "dia", CAIXA), pessoa("Dani", "dia", CAIXA),
+    pessoa("Edu", "noite", EXP), pessoa("Fabi", "noite", EXP), pessoa("Gil", "noite", EXP), pessoa("Hana", "noite", EXP),
+  ];
+  const cobertura = [cob("dia", CAIXA, 2), cob("noite", EXP, 2)];
+  const repouso = (r: ResultadoMotor, id: string, d: string) => r.celulas[id][d] === "folga" || r.celulas[id][d] === "domingo";
+  const semanasInteiras = (r: ResultadoMotor) => {
+    const segundas = r.dias.filter((d) => diaDaSemana(d) === 1);
+    return segundas.map((s) => Array.from({ length: 7 }, (_, i) => new Date(new Date(`${s}T12:00:00`).getTime() + i * 86400000).toISOString().slice(0, 10))).filter((sem) => sem.every((d) => r.dias.includes(d)));
+  };
+
+  it("cada semana inteira de janeiro/2027 dá 2 dias de repouso a cada pessoa", () => {
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1 }));
+    const semanas = semanasInteiras(r);
+    expect(semanas.length).toBeGreaterThanOrEqual(3);
+    for (const c of equipe) for (const sem of semanas) expect(sem.filter((d) => repouso(r, c.id, d)).length).toBe(2);
+    expect(r.conflitos.filter((x) => x.codigo === "repouso_semanal")).toEqual([]);
+  });
+
+  it("as folgas nunca são seguidas, nem entre uma semana e outra", () => {
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1 }));
+    for (const c of equipe) for (let i = 0; i + 1 < r.dias.length; i++) expect(repouso(r, c.id, r.dias[i]) && repouso(r, c.id, r.dias[i + 1])).toBe(false);
+    expect(r.conflitos.filter((x) => x.codigo === "folgas_seguidas")).toEqual([]);
+  });
+
+  it("mantém 1 domingo de descanso no mês (o domingo conta como uma das 2 folgas da semana)", () => {
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1 }));
+    for (const c of equipe) expect(contar(r, c.id, "domingo")).toBe(1);
+    // A semana do domingo de descanso não ganha uma 3ª folga.
+    for (const c of equipe) for (const sem of semanasInteiras(r)) expect(sem.filter((d) => repouso(r, c.id, d)).length).toBe(2);
+  });
+
+  it("é determinística", () => {
+    const a = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1 }));
+    const b = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1 }));
+    expect(a.celulas).toEqual(b.celulas);
+  });
+
+  it("antes da vigência (dezembro/2026) continua 6x1: 1 folga por semana", () => {
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2026, mes: 12 }));
+    for (const c of equipe) for (const sem of semanasInteiras(r)) expect(sem.filter((d) => r.celulas[c.id][d] === "folga").length).toBe(1);
+  });
+
+  it("confere o que o gerente travou: semana sem 2 repousos e folgas seguidas viram conflito", () => {
+    const ana = equipe[0].id;
+    const travas = [
+      ...["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15", "2027-01-16", "2027-01-17"].map((data) => ({ colaboradorId: ana, data, situacao: "trabalha" as const })),
+      { colaboradorId: equipe[1].id, data: "2027-01-19", situacao: "folga" as const },
+      { colaboradorId: equipe[1].id, data: "2027-01-20", situacao: "folga" as const },
+    ];
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 1, travas }));
+    expect(r.conflitos.some((x) => x.codigo === "repouso_semanal" && x.colaboradorId === ana)).toBe(true);
+    expect(r.conflitos.some((x) => x.codigo === "folgas_seguidas" && x.colaboradorId === equipe[1].id)).toBe(true);
+  });
+
+  it("limite de horas da semana: 42 h até 15/12/2027 e 40 h depois", () => {
+    const j42 = [{ turno: "dia" as const, horaInicio: "08:00", horaFim: "17:24", intervaloMinutos: 60 }, { turno: "noite" as const, horaInicio: "15:00", horaFim: "00:24", intervaloMinutos: 60 }];
+    const ok = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 3, jornadas: j42 }));
+    expect(ok.conflitos.filter((x) => x.codigo === "jornada_semanal_regime")).toEqual([]);
+    const tarde = gerarEscala(entrada(equipe, cobertura, { ano: 2028, mes: 1, jornadas: j42 }));
+    expect(tarde.conflitos.some((x) => x.codigo === "jornada_semanal_regime")).toBe(true);
+  });
+
+  it("jornada acima de 8 h por dia gera aviso de que exige acordo ou convenção", () => {
+    const j42 = [{ turno: "dia" as const, horaInicio: "08:00", horaFim: "17:24", intervaloMinutos: 60 }, { turno: "noite" as const, horaInicio: "15:00", horaFim: "00:24", intervaloMinutos: 60 }];
+    const r = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 3, jornadas: j42 }));
+    expect(r.avisos.join("\n")).toContain("acordo ou convenção coletiva");
+    expect(r.resumo.legaisNaoVerificados).toBeGreaterThan(0);
+    const sem = gerarEscala(entrada(equipe, cobertura, { ano: 2027, mes: 3 }));
+    expect(sem.avisos.join("\n")).not.toContain("acordo ou convenção coletiva");
   });
 });

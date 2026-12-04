@@ -5,6 +5,7 @@
 // exigências trabalhistas VALIDADAS. Objetivos: reduzir déficits e equilibrar folgas.
 // Nada é presumido: uma função só cobre outra se estiver autorizada no cadastro.
 
+import { REGIMES_DE_TRABALHO, regimeDaSemana, type RegimeDeTrabalho } from "@/config/legislacao";
 import { horaParaMinutos, inicioDaSemana, paraData, paraISO, somarDias } from "../datas";
 import { descansoEntreJornadasMin, duracaoEfetivaMin, duracaoJornadaMin } from "./jornada";
 import type {
@@ -70,6 +71,9 @@ type Contexto = {
   virtual: boolean; // durante a otimização, uma dobra possível já conta na cobertura
   exigencias: (data: string, turno: Turno) => Exigencia[];
   limiteSequencia: { limite: number; peso: number };
+  regimeDaSemana: (segunda: string) => RegimeDeTrabalho;
+  regimeNovo: boolean; // alguma semana do mês tem 2 ou mais dias de repouso (EC 141/2026)
+  diaComDoisRepousos: boolean[]; // por índice do dia do mês
 };
 
 /** Trabalha naquele dia (inclui a dobra). */
@@ -117,6 +121,9 @@ function criarContexto(e: EntradaMotor, travados: Set<string>, fixas: Set<string
     cache.set(k, lista);
     return lista;
   };
+  const regimes = e.parametros.regimes ?? REGIMES_DE_TRABALHO;
+  const regimeDaSemanaDoMes = (segunda: string) => regimeDaSemana(segunda, regimes);
+  const diaComDoisRepousos = dias.map((d) => regimeDaSemanaDoMes(inicioDaSemana(d)).folgasPorSemana >= 2);
   const maxDias = numeroLegal(e, "dias_consecutivos_maximos");
   const limiteSequencia = maxDias !== null ? { limite: maxDias, peso: 5000 } : { limite: 6, peso: 20 };
   return {
@@ -132,6 +139,9 @@ function criarContexto(e: EntradaMotor, travados: Set<string>, fixas: Set<string
     virtual: false,
     exigencias,
     limiteSequencia,
+    regimeDaSemana: regimeDaSemanaDoMes,
+    regimeNovo: diaComDoisRepousos.some(Boolean),
+    diaComDoisRepousos,
   };
 }
 
@@ -315,6 +325,18 @@ function custo(ctx: Contexto, celulas: Celulas): number {
       total += 0.01 * fora * fora;
     }
   }
+  // Regime de 2 dias de repouso (EC 141/2026): as folgas nunca são seguidas (decisão do dono). Pesa mais que um déficit de cobertura.
+  if (ctx.regimeNovo) {
+    for (const c of ctx.e.colaboradores) {
+      for (let i = 0; i + 1 < ctx.dias.length; i++) {
+        if (!ctx.diaComDoisRepousos[i]) continue;
+        const a = celulas[c.id][ctx.dias[i]];
+        const b = celulas[c.id][ctx.dias[i + 1]];
+        if ((a === "folga" || a === "domingo") && (b === "folga" || b === "domingo")) total += 2500;
+      }
+    }
+  }
+
   // Dias seguidos de trabalho acima do limite (legal validado = obrigatório; senão, preferência).
   const { limite, peso } = ctx.limiteSequencia;
   for (const c of ctx.e.colaboradores) {
@@ -337,7 +359,6 @@ type Tarefa = { colaboradorId: string; tipo: "folga" | "domingo"; opcoes: string
 
 function montarTarefas(ctx: Contexto, celulas: Celulas, avisos: string[]): Tarefa[] {
   const { e, dias } = ctx;
-  const nomes = new Map(e.colaboradores.map((c) => [c.id, c.nome]));
   const ordem = [...ctx.porTurno.dia, ...ctx.porTurno.noite];
   const tarefas: Tarefa[] = [];
 
@@ -356,6 +377,16 @@ function montarTarefas(ctx: Contexto, celulas: Celulas, avisos: string[]): Taref
     }
   }
 
+  tarefas.push(...tarefasDeDomingo(ctx, celulas, avisos));
+  return tarefas;
+}
+
+/** Domingos de descanso por colaborador no mês (padrão: 1). No regime de 2 dias de repouso, o domingo conta como um dos 2. */
+function tarefasDeDomingo(ctx: Contexto, celulas: Celulas, avisos: string[]): Tarefa[] {
+  const { e, dias } = ctx;
+  const nomes = new Map(e.colaboradores.map((c) => [c.id, c.nome]));
+  const ordem = [...ctx.porTurno.dia, ...ctx.porTurno.noite];
+  const tarefas: Tarefa[] = [];
   // Domingos de descanso adicionais.
   const domingos = dias.filter((d) => diaDaSemana(d) === 0);
   for (const c of ordem) {
@@ -371,6 +402,35 @@ function montarTarefas(ctx: Contexto, celulas: Celulas, avisos: string[]): Taref
     }
     for (let i = 0; i < Math.min(precisa, opcoes.length); i++) {
       tarefas.push({ colaboradorId: c.id, tipo: "domingo", opcoes, atual: null });
+    }
+  }
+  return tarefas;
+}
+
+/**
+ * Regime de 2 dias de repouso por semana (EC 141/2026). Cada semana pede `folgasPorSemana` dias de repouso por pessoa, já descontados as folgas
+ * travadas, as fixadas por regra e os domingos de descanso já distribuídos. A 1ª folga segue os dias preferidos (ou a regra de folga fixa);
+ * a 2ª pode cair em qualquer dia da semana. Folgas seguidas são evitadas pelo custo (ver `custo`).
+ */
+function tarefasDeFolgaSemanalNovo(ctx: Contexto, celulas: Celulas): Tarefa[] {
+  const { e, dias } = ctx;
+  const noMes = new Set(dias);
+  const ordem = [...ctx.porTurno.dia, ...ctx.porTurno.noite];
+  const tarefas: Tarefa[] = [];
+  for (const semana of semanasDoMes(dias, e.parametros.diasFolgaSemanal)) {
+    const regime = ctx.regimeDaSemana(semana.segunda);
+    const diasDoMes = semana.dias.filter((d) => noMes.has(d));
+    for (const c of ordem) {
+      const jaTem = diasDoMes.filter((d) => {
+        const s = celulas[c.id][d];
+        return (s === "folga" && ctx.bloqueados.has(chave(c.id, d))) || (regime.folgasPorSemana >= 2 && s === "domingo");
+      }).length;
+      const fixos = ctx.folgaFixa.get(c.id);
+      for (let i = 0; i < regime.folgasPorSemana - jaTem; i++) {
+        const base = fixos ? diasDoMes.filter((d) => fixos.includes(diaDaSemana(d))) : i === 0 ? semana.candidatos : diasDoMes;
+        const opcoes = base.filter((d) => celulas[c.id][d] === "trabalha" && !ctx.bloqueados.has(chave(c.id, d)));
+        if (opcoes.length > 0) tarefas.push({ colaboradorId: c.id, tipo: "folga", opcoes, atual: null });
+      }
     }
   }
   return tarefas;
@@ -545,6 +605,7 @@ function verificar(ctx: Contexto, celulas: Celulas, avisos: string[]): { conflit
     }
   }
 
+  legaisNaoVerificados += verificarRegime(ctx, celulas, conflitos, avisos);
   verificarDobras(ctx, celulas, conflitos, avisos);
 
   // Trava do gerente fora dos dias de folga preferidos: permitido, mas avisado.
@@ -554,6 +615,75 @@ function verificar(ctx: Contexto, celulas: Celulas, avisos: string[]): { conflit
     }
   }
   return { conflitos, legaisNaoVerificados };
+}
+
+/**
+ * Regime de trabalho (EC 141/2026): repouso semanal de 2 dias, folgas nunca seguidas (decisão do dono) e limite de horas da semana (42 h; 40 h a partir de 16/12/2027).
+ * Só confere semanas inteiras dentro do mês e sem ausência. Devolve quantas exigências ficaram sem validação jurídica (jornada diária acima de 8 h).
+ */
+function verificarRegime(ctx: Contexto, celulas: Celulas, conflitos: Conflito[], avisos: string[]): number {
+  if (!ctx.regimeNovo) return 0;
+  const { e, dias } = ctx;
+  const nome = (id: string) => e.colaboradores.find((c) => c.id === id)?.nome ?? id;
+  const noMes = new Set(dias);
+  const descanso = (s: Situacao | undefined) => s === "folga" || s === "domingo";
+  const hm = (min: number) => `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`;
+
+  for (const segunda of [...new Set(dias.map(inicioDaSemana))].sort()) {
+    const regime = ctx.regimeDaSemana(segunda);
+    const semana = Array.from({ length: 7 }, (_, i) => somarDias(segunda, i));
+    if (!semana.every((d) => noMes.has(d))) continue;
+    for (const c of e.colaboradores) {
+      const linha = semana.map((d) => celulas[c.id][d]);
+      if (linha.some((s) => s === "ferias" || s === "afastamento" || s === "indisponibilidade" || s === "fora")) continue;
+      const descansos = linha.filter(descanso).length;
+      if (regime.folgasPorSemana >= 2 && descansos < regime.folgasPorSemana) {
+        conflitos.push({
+          codigo: "repouso_semanal",
+          mensagem: `${nome(c.id)} tem só ${descansos} dia(s) de repouso na semana de ${segunda}; a EC 141/2026 exige ${regime.folgasPorSemana}.`,
+          colaboradorId: c.id,
+          data: segunda,
+        });
+      }
+      const j = e.jornadas.find((x) => x.turno === c.turno);
+      if (j && regime.horasSemanaisMax !== null) {
+        const trabalhados = linha.filter(trabalhando).length;
+        if (trabalhados * duracaoEfetivaMin(j) > regime.horasSemanaisMax * 60) {
+          conflitos.push({
+            codigo: "jornada_semanal_regime",
+            mensagem: `${nome(c.id)} fica com ${hm(trabalhados * duracaoEfetivaMin(j))} na semana de ${segunda}, acima do limite de ${regime.horasSemanaisMax}h (EC 141/2026, art. 6º).`,
+            colaboradorId: c.id,
+            data: segunda,
+          });
+        }
+      }
+    }
+  }
+
+  // Folgas seguidas (inclusive de uma semana para a outra).
+  for (const c of e.colaboradores) {
+    for (let i = 0; i + 1 < dias.length; i++) {
+      if (!ctx.diaComDoisRepousos[i]) continue;
+      if (descanso(celulas[c.id][dias[i]]) && descanso(celulas[c.id][dias[i + 1]])) {
+        conflitos.push({
+          codigo: "folgas_seguidas",
+          mensagem: `${nome(c.id)} tem folgas seguidas em ${dias[i]} e ${dias[i + 1]}.`,
+          colaboradorId: c.id,
+          data: dias[i],
+        });
+      }
+    }
+  }
+
+  // Jornada diária acima de 8 h só com acordo ou convenção coletiva: não validado (decisão do dono pelas 42 h em 5 dias).
+  let naoValidadas = 0;
+  for (const j of e.jornadas) {
+    if (duracaoEfetivaMin(j) > 480) {
+      naoValidadas++;
+      avisos.push(`Jornada do turno ${j.turno} com ${hm(duracaoEfetivaMin(j))} de trabalho por dia (acima de 8h): exige acordo ou convenção coletiva (EC 141/2026, art. 7º, XIII, e art. 7º das disposições). Valide com o contador.`);
+    }
+  }
+  return naoValidadas;
 }
 
 /** Dobras: exceção ao turno fixo. Sempre avisadas; viram conflito quando violam um limite legal validado. */
@@ -681,9 +811,14 @@ export function gerarEscala(entrada: EntradaMotor): ResultadoMotor {
   const { celulas, travados, fixas } = celulasBase(entrada, dias);
   const ctx = criarContexto(entrada, travados, fixas);
   const avisos: string[] = [];
-  const tarefas = montarTarefas(ctx, celulas, avisos);
   ctx.virtual = true; // durante a otimização, uma dobra possível já conta na cobertura
-  otimizar(ctx, celulas, tarefas);
+  if (ctx.regimeNovo) {
+    // 5x2: primeiro o domingo de descanso do mês, depois as folgas da semana (o domingo já conta como uma delas).
+    otimizar(ctx, celulas, tarefasDeDomingo(ctx, celulas, avisos));
+    otimizar(ctx, celulas, tarefasDeFolgaSemanalNovo(ctx, celulas));
+  } else {
+    otimizar(ctx, celulas, montarTarefas(ctx, celulas, avisos));
+  }
   materializarDobras(ctx, celulas);
   return montarResultado(ctx, celulas, avisos);
 }

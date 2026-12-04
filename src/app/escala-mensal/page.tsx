@@ -15,6 +15,7 @@ import { SeletorUnidade, useUnidades } from "@/components/SeletorUnidade";
 import { DIAS_SEMANA_CURTO, dataBR, hojeISO, paraData } from "@/lib/datas";
 import { rotuloFuncao } from "@/lib/funcoes";
 import { carregarDados, ROTULO_STATUS, type Dados } from "@/lib/escala/carregar";
+import { dimensionar } from "@/lib/escala/dimensionamento";
 import { avaliarEscala, diasDoMes, gerarEscala } from "@/lib/escala/motor";
 import type { Celulas, Situacao, Trava } from "@/lib/escala/tipos";
 
@@ -106,6 +107,8 @@ export default function EscalaMensal() {
   );
   const transferidosFiltrados = useMemo(() => (dados?.transferidos ?? []).filter((t) => t.nome.toLowerCase().includes(busca.toLowerCase())), [dados, busca]);
   const filtroIds = useMemo(() => (busca.trim() ? new Set(colaboradoresFiltrados.map((c) => c.id)) : null), [busca, colaboradoresFiltrados]);
+
+  const necessidades = useMemo(() => (dados ? dimensionar(dados.entrada.colaboradores, dados.entrada.cobertura) : []), [dados]);
 
   const diasComProblema = useMemo(
     () => (resultado ? dias.filter((d) => resultado.cobertura.some((x) => x.data === d && x.estado !== "completa")) : []),
@@ -224,6 +227,41 @@ export default function EscalaMensal() {
               </button>
             )}
           </div>
+
+          {necessidades.length > 0 && (
+            <details className="cartao">
+              <summary className="cursor-pointer font-semibold">Quantas pessoas cada posto pede: 6x1 e 5x2 (EC 141/2026)</summary>
+              <div className="mt-3 space-y-2">
+                <p className="text-sm text-neutral-700">
+                  Estimativa pela cobertura ideal: cada pessoa trabalha 6 dias por semana no 6x1 e 5 no 5x2. Conta só a função principal e não desconta férias nem dias de unidade fechada.
+                </p>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[520px] text-sm">
+                    <thead className="text-left text-xs text-neutral-500">
+                      <tr>
+                        <th className="py-1 pr-3 font-medium">Turno · função</th>
+                        <th className="py-1 pr-3 font-medium">Tem</th>
+                        <th className="py-1 pr-3 font-medium">Pede no 6x1</th>
+                        <th className="py-1 pr-3 font-medium">Pede no 5x2</th>
+                        <th className="py-1 font-medium">Faltam no 5x2</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {necessidades.map((n) => (
+                        <tr key={`${n.turno}|${n.funcaoId}`} className="border-t border-neutral-100">
+                          <td className="py-1.5 pr-3">{n.turno === "dia" ? "Dia" : "Noite"} · {funcaoNome(n.funcaoId)}</td>
+                          <td className="py-1.5 pr-3 tabular-nums">{n.tem}</td>
+                          <td className="py-1.5 pr-3 tabular-nums">{n.precisa6x1}</td>
+                          <td className="py-1.5 pr-3 tabular-nums">{n.precisa5x2}</td>
+                          <td className={`py-1.5 tabular-nums ${n.falta5x2 > 0 ? "font-semibold text-red-700" : "text-green-800"}`}>{n.falta5x2 > 0 ? n.falta5x2 : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </details>
+          )}
 
           {resultado && entrada && celulas && (
             <>

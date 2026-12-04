@@ -1,5 +1,7 @@
 // Tipos do motor de escalas. O motor não conhece o banco: recebe dados e devolve a proposta.
 
+import type { RegimeDeTrabalho } from "@/config/legislacao";
+
 export type Turno = "dia" | "noite";
 
 export type Situacao =
@@ -49,6 +51,7 @@ export type JornadaMotor = {
 export type ParametroLegal = { chave: string; valor: string | null; validado: boolean };
 
 export type ParametrosMotor = {
+  regimes?: RegimeDeTrabalho[]; // só para teste e simulação: o padrão vem de src/config/legislacao.ts
   diasFolgaSemanal: number[]; // padrão [1, 2, 3] = segunda a quarta
   domingosPorMes: number; // padrão 1
   legais: ParametroLegal[];
