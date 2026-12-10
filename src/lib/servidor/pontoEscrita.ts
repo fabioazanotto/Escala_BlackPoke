@@ -262,21 +262,26 @@ async function afastamento(db: SupabaseClient, quem: Quem, pedido: Extract<Pedid
     await registrar(db, quem, p, "afastamento", pedido.inicio, pedido.fim, { justificativa: just.abreviada }, "erro", msg);
     throw new ErroEscrita(msg);
   }
-  const brutosDepois = await lerAfastamentosBrutos(p, pedido.inicio, pedido.fim).catch(() => null);
-  const depois = brutosDepois === null ? null : lerAfastamentos(brutosDepois, p.cpf);
-  const conferido = depois !== null && depois.some((a) => a.inicio === pedido.inicio && a.fim === pedido.fim);
+  // Conferência: lê pelas duas rotas (a geral e a por CPF, que o Secullum documenta para conferir) e junta o que achar.
+  const brutosGeral = await lerAfastamentosBrutos(p, pedido.inicio, pedido.fim).catch(() => null);
+  const brutosPorCpf = await p.contexto.sessao.obter("FuncionariosAfastamentos/Cpf", { dataInicio: pedido.inicio, dataFim: pedido.fim, funcionarioCpf: p.cpf }).catch(() => null);
+  const achouEm = (brutos: unknown) => brutos !== null && lerAfastamentos(brutos, p.cpf).some((a) => a.inicio === pedido.inicio && a.fim === pedido.fim);
+  const conferido = achouEm(brutosGeral) || achouEm(brutosPorCpf);
   invalidar(p);
-  const mensagem = conferido ? "Afastamento lançado e conferido no Secullum." : "Lancei no Secullum, mas não consegui conferir agora. Abra o cadastro no Secullum para ver.";
+  const mensagem = conferido
+    ? "Afastamento lançado e conferido no Secullum."
+    : "ATENÇÃO: o Secullum aceitou o pedido, mas o afastamento NÃO apareceu na conferência. Provavelmente NÃO foi gravado. Confira no cadastro do funcionário no Secullum antes de contar com ele.";
   // Pistas para diagnóstico quando não confere (sem CPF nem nomes): o que o Secullum respondeu ao gravar e o que a releitura devolveu.
   const semNumeros = (t: string) => t.replace(/\d[\d.\-\s]{9,}\d/g, "[número]").slice(0, 300);
-  const lista = Array.isArray(brutosDepois) ? brutosDepois : [];
+  const tamanho = (b: unknown) => (b === null ? null : Array.isArray(b) ? b.length : -1);
   const pistas = conferido ? {} : {
     respostaStatus: respostaPost?.status ?? null,
     respostaCorpo: respostaPost?.corpo == null ? null : semNumeros(JSON.stringify(respostaPost.corpo)),
-    releituraRegistros: brutosDepois === null ? null : lista.length,
-    releituraDoFuncionario: depois === null ? null : depois.length,
+    releituraGeral: tamanho(brutosGeral),
+    releituraPorCpf: tamanho(brutosPorCpf),
   };
-  await registrar(db, quem, p, "afastamento", pedido.inicio, pedido.fim, { justificativa: just.abreviada, conferido, ...pistas }, "ok", mensagem);
+  await registrar(db, quem, p, "afastamento", pedido.inicio, pedido.fim, { justificativa: just.abreviada, conferido, ...pistas }, conferido ? "ok" : "parcial", mensagem);
+  if (!conferido) return { modoTeste: MODO_TESTE_ESCRITA, resultado: { ok: false, mensagem, avisos: ["Nada foi confirmado pelo Secullum."] } };
   return { modoTeste: MODO_TESTE_ESCRITA, resultado: { ok: true, mensagem, avisos: [] } };
 }
 
