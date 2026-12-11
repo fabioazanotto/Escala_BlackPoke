@@ -9,7 +9,7 @@ import { SessaoSecullumEscrita, credenciaisDeEscrita } from "@/lib/integracoes/s
 import { agoraNoBrasil, diaDeTrabalho } from "@/lib/ponto/aoVivo";
 import {
   afastamentosDeOutrosComAsMesmasDatas, analisarVisibilidade, corpoAfastamento, colunasDoDia, corpoApagarColuna, corpoBatidaManual, corpoJustificar, formatosDataInclusao, montarMotivo, planoBatidaManual, rotuloColuna, diaSemanaSecullum, estadoDoDia, gruposDoHorarioDoDia, lerAfastamentos, liberadoParaEscrita, listarJustificativas,
-  paramsApagarAfastamento, periodosSeSobrepoem, semAcento, situacaoDoFuncionario, type SituacaoDoFuncionario, validarDiaDaFalta, validarData, validarPeriodo, validarVinculo, type AfastamentoLido, type Justificativa,
+  paramsApagarAfastamento, periodosSeSobrepoem, semAcento, situacaoDoFuncionario, resumirBuscaPorCpf, type ResumoBuscaPorCpf, type SituacaoDoFuncionario, validarDiaDaFalta, validarData, validarPeriodo, validarVinculo, type AfastamentoLido, type Justificativa,
 } from "@/lib/ponto/escrita";
 import { PALAVRA_DO_FUNCIONARIO_TESTE } from "@/config/escrita";
 import { somarDiasData } from "@/lib/vendas/datas";
@@ -22,6 +22,7 @@ export type Pedido =
   | { acao: "opcoes" }
   | { acao: "diagnostico_escrita" }
   | { acao: "diagnostico_funcionario"; funcionario: number }
+  | { acao: "diagnostico_busca_cpf" }
   | { acao: "listar_afastamentos"; funcionario: number }
   | { acao: "batida_manual"; funcionario: number; dia: string; coluna: string; hora: string; motivo: string; motivoLivre?: string; confirmar?: boolean }
   | { acao: "justificar"; funcionario: number; dia: string; justificativa: string; confirmar?: boolean }
@@ -33,7 +34,7 @@ export type Previa = { titulo: string; linhas: string[]; avisos: string[] };
 export type ResultadoEscrita = { ok: boolean; mensagem: string; avisos: string[] };
 export type DiagnosticoEscrita = { conta: { nome: string; email: string } | null; empresasVisiveis: string[]; empresasDoProjetoQueNaoEnxerga: string[]; funcionarios: number; testeVisivel: boolean; justificativas: number };
 export type DiagnosticoFuncionario = { funcionario: SituacaoDoFuncionario; teste: SituacaoDoFuncionario | null };
-export type RespostaEscrita = { modoTeste: boolean; diagnostico?: DiagnosticoEscrita; diagnosticoFuncionario?: DiagnosticoFuncionario; justificativas?: Justificativa[]; afastamentos?: AfastamentoLido[]; previa?: Previa; resultado?: ResultadoEscrita };
+export type RespostaEscrita = { modoTeste: boolean; varredura?: ResumoBuscaPorCpf[]; diagnostico?: DiagnosticoEscrita; diagnosticoFuncionario?: DiagnosticoFuncionario; justificativas?: Justificativa[]; afastamentos?: AfastamentoLido[]; previa?: Previa; resultado?: ResultadoEscrita };
 
 const lista = (x: unknown) => (Array.isArray(x) ? x : []);
 const texto = (x: unknown) => (typeof x === "string" ? x : "");
@@ -376,6 +377,33 @@ async function diagnosticoFuncionario(db: SupabaseClient, funcionarioId: number)
   return { modoTeste: MODO_TESTE_ESCRITA, diagnosticoFuncionario };
 }
 
+/** Testa a busca por CPF (a que a gravação de afastamento parece usar) para TODOS os funcionários visíveis e resume por empresa. Só lê. */
+async function diagnosticoBuscaCpf(db: SupabaseClient): Promise<RespostaEscrita> {
+  const { usuario, senha } = credenciaisDeEscrita();
+  const dep = { env: { SECULLUM_USUARIO: usuario, SECULLUM_SENHA: senha } };
+  const { data: bancos } = await db.from("ponto_bancos").select("secullum_id").eq("ativo", true);
+  if (!bancos || bancos.length !== 1) throw new ErroEscrita("Configure exatamente um banco ativo do Secullum (tabela ponto_bancos).");
+  const sessao = new SessaoSecullum(String(bancos[0].secullum_id), dep);
+  const [empresas, funcionarios] = await Promise.all([sessao.obter("Empresas"), sessao.obter("Funcionarios")]);
+  const alvos = lista(funcionarios)
+    .map((f) => ({ id: Number(valorDoCampo(f, "Id")), cpf: texto(valorDoCampo(f, "Cpf")).trim() }))
+    .filter((a) => a.id > 0 && a.cpf !== "");
+  const resultados = new Map<number, number>();
+  for (let i = 0; i < alvos.length; i += 8) {
+    await Promise.all(
+      alvos.slice(i, i + 8).map(async (a) => {
+        try {
+          const r = await sessao.obter("Funcionarios/Cpf", { cpf: a.cpf });
+          resultados.set(a.id, Array.isArray(r) ? r.length : r ? 1 : 0);
+        } catch {
+          resultados.set(a.id, -1);
+        }
+      }),
+    );
+  }
+  return { modoTeste: MODO_TESTE_ESCRITA, varredura: resumirBuscaPorCpf(funcionarios, empresas, resultados) };
+}
+
 // ---------------------------------------------------------------- entrada
 
 export async function processarEscrita(db: SupabaseClient, quem: Quem, pedido: Pedido): Promise<RespostaEscrita> {
@@ -385,6 +413,8 @@ export async function processarEscrita(db: SupabaseClient, quem: Quem, pedido: P
       const justificativas = listarJustificativas(await comCache("justificativas", TTL_CADASTROS_MS, () => contexto.sessao.obter("Justificativas")));
       return { modoTeste: MODO_TESTE_ESCRITA, justificativas };
     }
+    case "diagnostico_busca_cpf":
+      return diagnosticoBuscaCpf(db);
     case "diagnostico_funcionario":
       return diagnosticoFuncionario(db, pedido.funcionario);
     case "diagnostico_escrita":

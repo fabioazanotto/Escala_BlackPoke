@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colunasDoDia, horaValida, montarMotivo, planoBatidaManual, rotuloColuna, analisarVisibilidade, corpoAfastamento, formatosDataInclusao, corpoApagarColuna, corpoJustificar, estadoDoDia, gruposDoHorarioDoDia, lerAfastamentos, liberadoParaEscrita, listarJustificativas, paramsApagarAfastamento, periodosSeSobrepoem, validarDiaDaFalta, validarPeriodo, validarVinculo, situacaoDoFuncionario } from "./escrita";
+import { colunasDoDia, horaValida, montarMotivo, planoBatidaManual, rotuloColuna, analisarVisibilidade, corpoAfastamento, formatosDataInclusao, corpoApagarColuna, corpoJustificar, estadoDoDia, gruposDoHorarioDoDia, lerAfastamentos, liberadoParaEscrita, listarJustificativas, paramsApagarAfastamento, periodosSeSobrepoem, validarDiaDaFalta, validarPeriodo, validarVinculo, situacaoDoFuncionario, resumirBuscaPorCpf } from "./escrita";
 
 describe("liberadoParaEscrita (modo teste)", () => {
   it("só libera nome que começa com Teste", () => {
@@ -164,5 +164,21 @@ describe("situacaoDoFuncionario", () => {
     expect(situacaoDoFuncionario(funcs, 2, empresas, 0)).toMatchObject({ temPis: false, temNumeroFolha: false, formatoDoCpf: "so_digitos" });
     expect(situacaoDoFuncionario(funcs, 3, empresas, null)).toMatchObject({ empresaVisivel: false, formatoDoCpf: "ausente" });
     expect(situacaoDoFuncionario(funcs, 99, empresas, null).achadoPeloId).toBe(false);
+  });
+});
+
+
+describe("resumirBuscaPorCpf", () => {
+  it("resume por empresa quantos CPFs a busca achou e quantos não", () => {
+    const empresas = [{ Id: 1, Nome: "A" }, { Id: 2, Nome: "B" }];
+    const funcs = [
+      { Id: 1, EmpresaId: 1, NumeroPis: "1" },
+      { Id: 2, EmpresaId: 1, NumeroPis: "" },
+      { Id: 3, EmpresaId: 1, NumeroPis: "", Demissao: "2026-01-01T00:00:00" },
+      { Id: 4, EmpresaId: 2, NumeroPis: "" },
+    ];
+    const r = resumirBuscaPorCpf(funcs, empresas, new Map([[1, 1], [2, 0], [3, 0], [4, -1]]));
+    expect(r[0]).toMatchObject({ empresa: "A", total: 3, achados: 1, naoAchados: 2, naoAchadosSemPis: 2, naoAchadosDesligados: 1, erros: 0 });
+    expect(r[1]).toMatchObject({ empresa: "B", total: 1, achados: 0, naoAchados: 0, erros: 1 });
   });
 });

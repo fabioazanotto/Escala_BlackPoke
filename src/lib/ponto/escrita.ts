@@ -272,3 +272,28 @@ export function situacaoDoFuncionario(funcionariosApi: unknown, id: number, empr
     semPisNaEmpresa: f ? funcs.filter((x) => Number(valorDoCampo(x, "EmpresaId")) === empresaId && pisDe(x) === "").length : 0,
   };
 }
+
+
+// ---------------------------------------------------------------- varredura da busca por CPF (só leitura, sem dados pessoais)
+
+export type ResumoBuscaPorCpf = { empresa: string; total: number; achados: number; naoAchados: number; naoAchadosSemPis: number; naoAchadosDesligados: number; erros: number };
+
+/** Junta o resultado da busca por CPF de cada funcionário em uma linha por empresa. `resultados`: id do funcionário → registros achados (-1 = erro). */
+export function resumirBuscaPorCpf(funcionariosApi: unknown, empresasApi: unknown, resultados: Map<number, number>): ResumoBuscaPorCpf[] {
+  const funcs = Array.isArray(funcionariosApi) ? funcionariosApi : [];
+  const empresas = Array.isArray(empresasApi) ? empresasApi : [];
+  return empresas.map((e) => {
+    const id = Number(valorDoCampo(e, "Id"));
+    const meus = funcs.filter((f) => Number(valorDoCampo(f, "EmpresaId")) === id && resultados.has(Number(valorDoCampo(f, "Id"))));
+    const nao = meus.filter((f) => resultados.get(Number(valorDoCampo(f, "Id"))) === 0);
+    return {
+      empresa: texto(valorDoCampo(e, "Nome")),
+      total: meus.length,
+      achados: meus.filter((f) => (resultados.get(Number(valorDoCampo(f, "Id"))) ?? 0) > 0).length,
+      naoAchados: nao.length,
+      naoAchadosSemPis: nao.filter((f) => texto(valorDoCampo(f, "NumeroPis")).replace(/\D/g, "") === "").length,
+      naoAchadosDesligados: nao.filter((f) => texto(valorDoCampo(f, "Demissao")).slice(0, 10) !== "").length,
+      erros: meus.filter((f) => (resultados.get(Number(valorDoCampo(f, "Id"))) ?? 0) < 0).length,
+    };
+  });
+}

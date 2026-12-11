@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { enviar } from "@/components/ponto/chamar";
+import type { ResumoBuscaPorCpf } from "@/lib/ponto/escrita";
 import type { DiagnosticoEscrita, DiagnosticoFuncionario } from "@/lib/servidor/pontoEscrita";
 
 /** Testa a conta de ESCRITA do Secullum só com leitura: quem ela é para o Secullum e o que enxerga. Não grava nada. */
@@ -12,6 +13,21 @@ export function ConexaoEscrita() {
   const [codigo, setCodigo] = useState("");
   const [df, setDf] = useState<DiagnosticoFuncionario | null>(null);
   const [erroF, setErroF] = useState<string | null>(null);
+  const [varredura, setVarredura] = useState<ResumoBuscaPorCpf[] | null>(null);
+  const [erroV, setErroV] = useState<string | null>(null);
+
+  async function varrer() {
+    setOcupado(true);
+    setErroV(null);
+    try {
+      const r = await enviar<{ varredura?: ResumoBuscaPorCpf[] }>("/api/ponto/escrita", { acao: "diagnostico_busca_cpf" });
+      setVarredura(r.varredura ?? null);
+    } catch (e) {
+      setVarredura(null);
+      setErroV((e as Error).message);
+    }
+    setOcupado(false);
+  }
 
   async function compararFuncionario() {
     setOcupado(true);
@@ -89,6 +105,44 @@ export function ConexaoEscrita() {
                     <td className="py-1 pr-2">{rotulo}</td>
                     <td className="py-1 pr-2 font-medium">{valor(df.funcionario)}</td>
                     <td className="py-1 font-medium">{df.teste ? valor(df.teste) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      <div className="space-y-2 border-t border-neutral-200 pt-3">
+        <h3 className="font-semibold">Testar a busca por CPF de todos</h3>
+        <p className="text-sm text-neutral-700">Só lê. Para cada funcionário, vê se a busca por CPF do Secullum o encontra, e resume por empresa (sem nomes nem CPF). Leva alguns segundos.</p>
+        <button type="button" className="botao-secundario" disabled={ocupado} onClick={() => void varrer()}>
+          {ocupado ? "Testando…" : "Testar a busca de todos"}
+        </button>
+        {erroV && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{erroV}</p>}
+        {varredura && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left">
+                  <th className="py-1 pr-2">Empresa</th>
+                  <th className="py-1 pr-2">Testados</th>
+                  <th className="py-1 pr-2">Achados</th>
+                  <th className="py-1 pr-2">Não achados</th>
+                  <th className="py-1 pr-2">…sem PIS</th>
+                  <th className="py-1 pr-2">…desligados</th>
+                  <th className="py-1">Erros</th>
+                </tr>
+              </thead>
+              <tbody>
+                {varredura.map((v) => (
+                  <tr key={v.empresa} className="border-t border-neutral-100">
+                    <td className="py-1 pr-2">{v.empresa}</td>
+                    <td className="py-1 pr-2">{v.total}</td>
+                    <td className="py-1 pr-2">{v.achados}</td>
+                    <td className={`py-1 pr-2 font-medium ${v.naoAchados ? "text-red-700" : ""}`}>{v.naoAchados}</td>
+                    <td className="py-1 pr-2">{v.naoAchadosSemPis}</td>
+                    <td className="py-1 pr-2">{v.naoAchadosDesligados}</td>
+                    <td className="py-1">{v.erros}</td>
                   </tr>
                 ))}
               </tbody>
