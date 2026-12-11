@@ -354,9 +354,7 @@ async function diagnosticoFuncionario(db: SupabaseClient, funcionarioId: number)
   if (!bancos || bancos.length !== 1) throw new ErroEscrita("Configure exatamente um banco ativo do Secullum (tabela ponto_bancos).");
   const sessao = new SessaoSecullum(String(bancos[0].secullum_id), dep);
   const [empresas, funcionarios] = await Promise.all([sessao.obter("Empresas"), sessao.obter("Funcionarios")]);
-  const porCpf = async (id: number) => {
-    const bruto = lista(funcionarios).find((x) => Number(valorDoCampo(x, "Id")) === id);
-    const cpf = texto(valorDoCampo(bruto, "Cpf")).trim();
+  const buscar = async (cpf: string) => {
     if (!cpf) return null;
     try {
       const r = await sessao.obter("Funcionarios/Cpf", { cpf });
@@ -365,12 +363,16 @@ async function diagnosticoFuncionario(db: SupabaseClient, funcionarioId: number)
       return -1; // a busca por CPF deu erro
     }
   };
+  const hoje = diaDeTrabalho(agoraNoBrasil()).dia;
+  const situacao = async (id: number | null) => {
+    if (!id) return null;
+    const bruto = lista(funcionarios).find((x) => Number(valorDoCampo(x, "Id")) === id);
+    const cpf = texto(valorDoCampo(bruto, "Cpf")).trim();
+    return situacaoDoFuncionario(funcionarios, id, empresas, await buscar(cpf), await buscar(digitos(cpf)), hoje);
+  };
   const teste = lista(funcionarios).find((x) => semAcento(texto(valorDoCampo(x, "Nome"))).split(/\s+/)[0] === PALAVRA_DO_FUNCIONARIO_TESTE);
   const testeId = teste ? Number(valorDoCampo(teste, "Id")) : null;
-  const diagnosticoFuncionario: DiagnosticoFuncionario = {
-    funcionario: situacaoDoFuncionario(funcionarios, funcionarioId, empresas, await porCpf(funcionarioId)),
-    teste: testeId ? situacaoDoFuncionario(funcionarios, testeId, empresas, await porCpf(testeId)) : null,
-  };
+  const diagnosticoFuncionario: DiagnosticoFuncionario = { funcionario: (await situacao(funcionarioId))!, teste: await situacao(testeId) };
   return { modoTeste: MODO_TESTE_ESCRITA, diagnosticoFuncionario };
 }
 

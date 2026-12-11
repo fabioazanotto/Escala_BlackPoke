@@ -109,5 +109,8 @@ const LINHAS_FUNCIONARIO: [string, (s: DiagnosticoFuncionario["funcionario"]) =>
   ["Tem nº da folha", (s) => simNao(s.temNumeroFolha)],
   ["Formato do CPF no Secullum", (s) => FORMATO_CPF[s.formatoDoCpf]],
   ["Registros achados buscando pelo CPF", (s) => (s.achadosPorCpf === null ? "—" : s.achadosPorCpf < 0 ? "erro na busca" : String(s.achadosPorCpf))],
+  ["Busca por CPF só com dígitos", (s) => (s.achadosPorCpfSoDigitos === null ? "—" : s.achadosPorCpfSoDigitos < 0 ? "erro na busca" : String(s.achadosPorCpfSoDigitos))],
+  ["Cadastros com o mesmo CPF na lista", (s) => String(s.cpfRepetidoNaLista)],
+  ["Vínculo hoje", (s) => ({ ativo: "ativo", desligado: "desligado", admissao_futura: "admissão no futuro", sem_data: "sem data de admissão" })[s.vinculo]],
   ["Funcionários da empresa sem PIS", (s) => String(s.semPisNaEmpresa)],
 ];

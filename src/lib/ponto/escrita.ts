@@ -242,11 +242,17 @@ export type SituacaoDoFuncionario = {
   formatoDoCpf: "so_digitos" | "com_pontuacao" | "ausente" | "outro";
   /** Quantos registros o Secullum devolve ao buscar por CPF (a rota que a gravação costuma usar para achar a pessoa). */
   achadosPorCpf: number | null;
+  /** Situação do vínculo hoje, segundo o cadastro: ativo, desligado ou com admissão ainda no futuro. */
+  vinculo: "ativo" | "desligado" | "admissao_futura" | "sem_data";
+  /** Quantos cadastros da lista têm o mesmo CPF (mais de 1 = CPF repetido, o que confunde a busca). */
+  cpfRepetidoNaLista: number;
+  /** Mesma busca por CPF, mas mandando só os dígitos. */
+  achadosPorCpfSoDigitos: number | null;
   /** Quantos funcionários visíveis têm o PIS vazio (se a busca for por PIS vazio, todos eles "batem"). */
   semPisNaEmpresa: number;
 };
 
-export function situacaoDoFuncionario(funcionariosApi: unknown, id: number, empresasApi: unknown, achadosPorCpf: number | null): SituacaoDoFuncionario {
+export function situacaoDoFuncionario(funcionariosApi: unknown, id: number, empresasApi: unknown, achadosPorCpf: number | null, achadosPorCpfSoDigitos: number | null = null, hoje = ""): SituacaoDoFuncionario {
   const funcs = Array.isArray(funcionariosApi) ? funcionariosApi : [];
   const f = funcs.find((x) => Number(valorDoCampo(x, "Id")) === id);
   const cpf = texto(valorDoCampo(f, "Cpf")).trim();
@@ -260,6 +266,9 @@ export function situacaoDoFuncionario(funcionariosApi: unknown, id: number, empr
     temNumeroFolha: !!f && texto(valorDoCampo(f, "NumeroFolha")).trim() !== "",
     formatoDoCpf: !cpf ? "ausente" : /^\d{11}$/.test(cpf) ? "so_digitos" : /^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(cpf) ? "com_pontuacao" : "outro",
     achadosPorCpf,
+    achadosPorCpfSoDigitos,
+    cpfRepetidoNaLista: cpf ? funcs.filter((x) => texto(valorDoCampo(x, "Cpf")).replace(/\D/g, "") === cpf.replace(/\D/g, "")).length : 0,
+    vinculo: !f ? "sem_data" : texto(valorDoCampo(f, "Demissao")).slice(0, 10) ? "desligado" : hoje && texto(valorDoCampo(f, "Admissao")).slice(0, 10) > hoje ? "admissao_futura" : texto(valorDoCampo(f, "Admissao")).slice(0, 10) ? "ativo" : "sem_data",
     semPisNaEmpresa: f ? funcs.filter((x) => Number(valorDoCampo(x, "EmpresaId")) === empresaId && pisDe(x) === "").length : 0,
   };
 }
