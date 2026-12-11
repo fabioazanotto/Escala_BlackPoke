@@ -9,8 +9,9 @@ import { SessaoSecullumEscrita, credenciaisDeEscrita } from "@/lib/integracoes/s
 import { agoraNoBrasil, diaDeTrabalho } from "@/lib/ponto/aoVivo";
 import {
   afastamentosDeOutrosComAsMesmasDatas, analisarVisibilidade, corpoAfastamento, colunasDoDia, corpoApagarColuna, corpoBatidaManual, corpoJustificar, formatosDataInclusao, montarMotivo, planoBatidaManual, rotuloColuna, diaSemanaSecullum, estadoDoDia, gruposDoHorarioDoDia, lerAfastamentos, liberadoParaEscrita, listarJustificativas,
-  paramsApagarAfastamento, periodosSeSobrepoem, validarDiaDaFalta, validarData, validarPeriodo, validarVinculo, type AfastamentoLido, type Justificativa,
+  paramsApagarAfastamento, periodosSeSobrepoem, semAcento, situacaoDoFuncionario, type SituacaoDoFuncionario, validarDiaDaFalta, validarData, validarPeriodo, validarVinculo, type AfastamentoLido, type Justificativa,
 } from "@/lib/ponto/escrita";
+import { PALAVRA_DO_FUNCIONARIO_TESTE } from "@/config/escrita";
 import { somarDiasData } from "@/lib/vendas/datas";
 import { TTL_CADASTROS_MS, comCache, limparCachePorPrefixo } from "./cacheCurto";
 import { carregarContexto, traduzirFuncionarios } from "./pontoDados";
@@ -20,6 +21,7 @@ export class ErroEscrita extends Error {}
 export type Pedido =
   | { acao: "opcoes" }
   | { acao: "diagnostico_escrita" }
+  | { acao: "diagnostico_funcionario"; funcionario: number }
   | { acao: "listar_afastamentos"; funcionario: number }
   | { acao: "batida_manual"; funcionario: number; dia: string; coluna: string; hora: string; motivo: string; motivoLivre?: string; confirmar?: boolean }
   | { acao: "justificar"; funcionario: number; dia: string; justificativa: string; confirmar?: boolean }
@@ -30,7 +32,8 @@ export type Pedido =
 export type Previa = { titulo: string; linhas: string[]; avisos: string[] };
 export type ResultadoEscrita = { ok: boolean; mensagem: string; avisos: string[] };
 export type DiagnosticoEscrita = { conta: { nome: string; email: string } | null; empresasVisiveis: string[]; empresasDoProjetoQueNaoEnxerga: string[]; funcionarios: number; testeVisivel: boolean; justificativas: number };
-export type RespostaEscrita = { modoTeste: boolean; diagnostico?: DiagnosticoEscrita; justificativas?: Justificativa[]; afastamentos?: AfastamentoLido[]; previa?: Previa; resultado?: ResultadoEscrita };
+export type DiagnosticoFuncionario = { funcionario: SituacaoDoFuncionario; teste: SituacaoDoFuncionario | null };
+export type RespostaEscrita = { modoTeste: boolean; diagnostico?: DiagnosticoEscrita; diagnosticoFuncionario?: DiagnosticoFuncionario; justificativas?: Justificativa[]; afastamentos?: AfastamentoLido[]; previa?: Previa; resultado?: ResultadoEscrita };
 
 const lista = (x: unknown) => (Array.isArray(x) ? x : []);
 const texto = (x: unknown) => (typeof x === "string" ? x : "");
@@ -342,6 +345,35 @@ async function diagnostico(db: SupabaseClient): Promise<RespostaEscrita> {
   return { modoTeste: MODO_TESTE_ESCRITA, diagnostico: { conta, ...v, justificativas: lista(justificativas).length } };
 }
 
+/** Compara, do ponto de vista da CONTA DE ESCRITA, um funcionário com o funcionário "Teste" (que sabemos que funciona). Só lê. */
+async function diagnosticoFuncionario(db: SupabaseClient, funcionarioId: number): Promise<RespostaEscrita> {
+  if (!Number.isInteger(funcionarioId) || funcionarioId <= 0) throw new ErroEscrita("Informe o código do funcionário no Secullum.");
+  const { usuario, senha } = credenciaisDeEscrita();
+  const dep = { env: { SECULLUM_USUARIO: usuario, SECULLUM_SENHA: senha } };
+  const { data: bancos } = await db.from("ponto_bancos").select("secullum_id").eq("ativo", true);
+  if (!bancos || bancos.length !== 1) throw new ErroEscrita("Configure exatamente um banco ativo do Secullum (tabela ponto_bancos).");
+  const sessao = new SessaoSecullum(String(bancos[0].secullum_id), dep);
+  const [empresas, funcionarios] = await Promise.all([sessao.obter("Empresas"), sessao.obter("Funcionarios")]);
+  const porCpf = async (id: number) => {
+    const bruto = lista(funcionarios).find((x) => Number(valorDoCampo(x, "Id")) === id);
+    const cpf = texto(valorDoCampo(bruto, "Cpf")).trim();
+    if (!cpf) return null;
+    try {
+      const r = await sessao.obter("Funcionarios/Cpf", { cpf });
+      return Array.isArray(r) ? r.length : r ? 1 : 0;
+    } catch {
+      return -1; // a busca por CPF deu erro
+    }
+  };
+  const teste = lista(funcionarios).find((x) => semAcento(texto(valorDoCampo(x, "Nome"))).split(/\s+/)[0] === PALAVRA_DO_FUNCIONARIO_TESTE);
+  const testeId = teste ? Number(valorDoCampo(teste, "Id")) : null;
+  const diagnosticoFuncionario: DiagnosticoFuncionario = {
+    funcionario: situacaoDoFuncionario(funcionarios, funcionarioId, empresas, await porCpf(funcionarioId)),
+    teste: testeId ? situacaoDoFuncionario(funcionarios, testeId, empresas, await porCpf(testeId)) : null,
+  };
+  return { modoTeste: MODO_TESTE_ESCRITA, diagnosticoFuncionario };
+}
+
 // ---------------------------------------------------------------- entrada
 
 export async function processarEscrita(db: SupabaseClient, quem: Quem, pedido: Pedido): Promise<RespostaEscrita> {
@@ -351,6 +383,8 @@ export async function processarEscrita(db: SupabaseClient, quem: Quem, pedido: P
       const justificativas = listarJustificativas(await comCache("justificativas", TTL_CADASTROS_MS, () => contexto.sessao.obter("Justificativas")));
       return { modoTeste: MODO_TESTE_ESCRITA, justificativas };
     }
+    case "diagnostico_funcionario":
+      return diagnosticoFuncionario(db, pedido.funcionario);
     case "diagnostico_escrita":
       return diagnostico(db);
     case "listar_afastamentos": {

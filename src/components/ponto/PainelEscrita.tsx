@@ -34,7 +34,7 @@ export function PainelEscrita({ config, onFechar, onConcluido }: { config: Confi
   const [resultado, setResultado] = useState<ResultadoEscrita | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
-  const [modoTeste, setModoTeste] = useState(true);
+  const [modoTeste, setModoTeste] = useState(false);
   const [coluna, setColuna] = useState(config.tipo === "batida_manual" ? config.colunaSugerida : "");
   const [hora, setHora] = useState("");
   const [motivoBatida, setMotivoBatida] = useState("");

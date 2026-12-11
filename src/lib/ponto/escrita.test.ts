@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colunasDoDia, horaValida, montarMotivo, planoBatidaManual, rotuloColuna, analisarVisibilidade, corpoAfastamento, formatosDataInclusao, corpoApagarColuna, corpoJustificar, estadoDoDia, gruposDoHorarioDoDia, lerAfastamentos, liberadoParaEscrita, listarJustificativas, paramsApagarAfastamento, periodosSeSobrepoem, validarDiaDaFalta, validarPeriodo, validarVinculo } from "./escrita";
+import { colunasDoDia, horaValida, montarMotivo, planoBatidaManual, rotuloColuna, analisarVisibilidade, corpoAfastamento, formatosDataInclusao, corpoApagarColuna, corpoJustificar, estadoDoDia, gruposDoHorarioDoDia, lerAfastamentos, liberadoParaEscrita, listarJustificativas, paramsApagarAfastamento, periodosSeSobrepoem, validarDiaDaFalta, validarPeriodo, validarVinculo, situacaoDoFuncionario } from "./escrita";
 
 describe("liberadoParaEscrita (modo teste)", () => {
   it("só libera nome que começa com Teste", () => {
@@ -144,5 +144,25 @@ describe("batida manual", () => {
   it("coluna e hora inválidas", () => {
     expect(planoBatidaManual(colunasDoDia({}), "Xpto", "10:00")).toEqual({ erro: "Escolha a coluna." });
     expect(planoBatidaManual(colunasDoDia({}), "Entrada1", "25:00")).toEqual({ erro: "Informe a hora no formato HH:mm." });
+  });
+});
+
+
+describe("situacaoDoFuncionario", () => {
+  const empresas = [{ Id: 1 }];
+  const funcs = [
+    { Id: 1, Cpf: "111.222.333-96", NumeroPis: "12345678901", NumeroFolha: "10", EmpresaId: 1 },
+    { Id: 2, Cpf: "22233344405", NumeroPis: "", NumeroFolha: "", EmpresaId: 1 },
+    { Id: 3, Cpf: "", NumeroPis: null, EmpresaId: 9 },
+  ];
+  it("descreve o cadastro sem revelar CPF nem PIS", () => {
+    const a = situacaoDoFuncionario(funcs, 1, empresas, 1);
+    expect(a).toMatchObject({ achadoPeloId: true, empresaVisivel: true, temPis: true, temNumeroFolha: true, formatoDoCpf: "com_pontuacao", achadosPorCpf: 1, semPisNaEmpresa: 1 });
+    expect(JSON.stringify(a)).not.toMatch(/\d{9,}/);
+  });
+  it("reconhece PIS vazio, CPF só com dígitos e empresa invisível", () => {
+    expect(situacaoDoFuncionario(funcs, 2, empresas, 0)).toMatchObject({ temPis: false, temNumeroFolha: false, formatoDoCpf: "so_digitos" });
+    expect(situacaoDoFuncionario(funcs, 3, empresas, null)).toMatchObject({ empresaVisivel: false, formatoDoCpf: "ausente" });
+    expect(situacaoDoFuncionario(funcs, 99, empresas, null).achadoPeloId).toBe(false);
   });
 });

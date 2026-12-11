@@ -8,7 +8,7 @@ import { somarDiasData } from "@/lib/vendas/datas";
 const HORA = /^\d{1,2}[:.]\d{2}/;
 const texto = (x: unknown) => (typeof x === "string" ? x.trim() : "");
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
-const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+export const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /** No modo teste só escreve para quem tem "Teste" como primeira palavra do nome. */
 export function liberadoParaEscrita(nome: string, modoTeste: boolean, palavra = PALAVRA_DO_FUNCIONARIO_TESTE): string | null {
@@ -229,3 +229,37 @@ export function planoBatidaManual(colunas: ColunaDoDia[], coluna: string, hora: 
 }
 
 export const corpoBatidaManual = (cpf: string, dia: string, coluna: string, hora: string, motivo: string) => ({ Cpf: cpf, Data: dia, Coluna: coluna, Hora: hora, Motivo: motivo });
+
+
+// ---------------------------------------------------------------- diagnóstico de UM funcionário (só leitura, sem dados pessoais)
+
+export type SituacaoDoFuncionario = {
+  achadoPeloId: boolean;
+  empresaVisivel: boolean;
+  temPis: boolean;
+  temNumeroFolha: boolean;
+  /** Como o CPF está guardado no Secullum: só dígitos, com pontuação, ausente ou outro. Nunca o número. */
+  formatoDoCpf: "so_digitos" | "com_pontuacao" | "ausente" | "outro";
+  /** Quantos registros o Secullum devolve ao buscar por CPF (a rota que a gravação costuma usar para achar a pessoa). */
+  achadosPorCpf: number | null;
+  /** Quantos funcionários visíveis têm o PIS vazio (se a busca for por PIS vazio, todos eles "batem"). */
+  semPisNaEmpresa: number;
+};
+
+export function situacaoDoFuncionario(funcionariosApi: unknown, id: number, empresasApi: unknown, achadosPorCpf: number | null): SituacaoDoFuncionario {
+  const funcs = Array.isArray(funcionariosApi) ? funcionariosApi : [];
+  const f = funcs.find((x) => Number(valorDoCampo(x, "Id")) === id);
+  const cpf = texto(valorDoCampo(f, "Cpf")).trim();
+  const empresaId = Number(valorDoCampo(f, "EmpresaId"));
+  const empresas = Array.isArray(empresasApi) ? empresasApi : [];
+  const pisDe = (x: unknown) => texto(valorDoCampo(x, "NumeroPis")).replace(/\D/g, "");
+  return {
+    achadoPeloId: !!f,
+    empresaVisivel: !!f && empresas.some((e) => Number(valorDoCampo(e, "Id")) === empresaId),
+    temPis: !!f && pisDe(f) !== "",
+    temNumeroFolha: !!f && texto(valorDoCampo(f, "NumeroFolha")).trim() !== "",
+    formatoDoCpf: !cpf ? "ausente" : /^\d{11}$/.test(cpf) ? "so_digitos" : /^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(cpf) ? "com_pontuacao" : "outro",
+    achadosPorCpf,
+    semPisNaEmpresa: f ? funcs.filter((x) => Number(valorDoCampo(x, "EmpresaId")) === empresaId && pisDe(x) === "").length : 0,
+  };
+}
