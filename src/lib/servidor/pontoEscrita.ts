@@ -9,7 +9,7 @@ import { SessaoSecullumEscrita, credenciaisDeEscrita } from "@/lib/integracoes/s
 import { agoraNoBrasil, diaDeTrabalho } from "@/lib/ponto/aoVivo";
 import {
   afastamentosDeOutrosComAsMesmasDatas, analisarVisibilidade, corpoAfastamento, colunasDoDia, corpoApagarColuna, corpoBatidaManual, corpoJustificar, formatosDataInclusao, montarMotivo, planoBatidaManual, rotuloColuna, diaSemanaSecullum, estadoDoDia, gruposDoHorarioDoDia, lerAfastamentos, liberadoParaEscrita, listarJustificativas,
-  paramsApagarAfastamento, periodosSeSobrepoem, semAcento, situacaoDoFuncionario, resumirBuscaPorCpf, type ResumoBuscaPorCpf, type SituacaoDoFuncionario, validarDiaDaFalta, validarData, validarPeriodo, validarVinculo, type AfastamentoLido, type Justificativa,
+  paramsApagarAfastamento, periodosSeSobrepoem, semAcento, situacaoDoFuncionario, resumirBuscaPorCpf, diferencasDeCadastro, type DiferencaDeCampo, type ResumoBuscaPorCpf, type SituacaoDoFuncionario, validarDiaDaFalta, validarData, validarPeriodo, validarVinculo, type AfastamentoLido, type Justificativa,
 } from "@/lib/ponto/escrita";
 import { PALAVRA_DO_FUNCIONARIO_TESTE } from "@/config/escrita";
 import { somarDiasData } from "@/lib/vendas/datas";
@@ -33,7 +33,7 @@ export type Pedido =
 export type Previa = { titulo: string; linhas: string[]; avisos: string[] };
 export type ResultadoEscrita = { ok: boolean; mensagem: string; avisos: string[] };
 export type DiagnosticoEscrita = { conta: { nome: string; email: string } | null; empresasVisiveis: string[]; empresasDoProjetoQueNaoEnxerga: string[]; funcionarios: number; testeVisivel: boolean; justificativas: number };
-export type DiagnosticoFuncionario = { funcionario: SituacaoDoFuncionario; teste: SituacaoDoFuncionario | null };
+export type DiagnosticoFuncionario = { funcionario: SituacaoDoFuncionario; teste: SituacaoDoFuncionario | null; diferencas: DiferencaDeCampo[] };
 export type RespostaEscrita = { modoTeste: boolean; varredura?: ResumoBuscaPorCpf[]; diagnostico?: DiagnosticoEscrita; diagnosticoFuncionario?: DiagnosticoFuncionario; justificativas?: Justificativa[]; afastamentos?: AfastamentoLido[]; previa?: Previa; resultado?: ResultadoEscrita };
 
 const lista = (x: unknown) => (Array.isArray(x) ? x : []);
@@ -373,7 +373,11 @@ async function diagnosticoFuncionario(db: SupabaseClient, funcionarioId: number)
   };
   const teste = lista(funcionarios).find((x) => semAcento(texto(valorDoCampo(x, "Nome"))).split(/\s+/)[0] === PALAVRA_DO_FUNCIONARIO_TESTE);
   const testeId = teste ? Number(valorDoCampo(teste, "Id")) : null;
-  const diagnosticoFuncionario: DiagnosticoFuncionario = { funcionario: (await situacao(funcionarioId))!, teste: await situacao(testeId) };
+  const diagnosticoFuncionario: DiagnosticoFuncionario = {
+    funcionario: (await situacao(funcionarioId))!,
+    teste: await situacao(testeId),
+    diferencas: testeId ? diferencasDeCadastro(lista(funcionarios).find((x) => Number(valorDoCampo(x, "Id")) === funcionarioId), teste) : [],
+  };
   return { modoTeste: MODO_TESTE_ESCRITA, diagnosticoFuncionario };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colunasDoDia, horaValida, montarMotivo, planoBatidaManual, rotuloColuna, analisarVisibilidade, corpoAfastamento, formatosDataInclusao, corpoApagarColuna, corpoJustificar, estadoDoDia, gruposDoHorarioDoDia, lerAfastamentos, liberadoParaEscrita, listarJustificativas, paramsApagarAfastamento, periodosSeSobrepoem, validarDiaDaFalta, validarPeriodo, validarVinculo, situacaoDoFuncionario, resumirBuscaPorCpf } from "./escrita";
+import { colunasDoDia, horaValida, montarMotivo, planoBatidaManual, rotuloColuna, analisarVisibilidade, corpoAfastamento, formatosDataInclusao, corpoApagarColuna, corpoJustificar, estadoDoDia, gruposDoHorarioDoDia, lerAfastamentos, liberadoParaEscrita, listarJustificativas, paramsApagarAfastamento, periodosSeSobrepoem, validarDiaDaFalta, validarPeriodo, validarVinculo, situacaoDoFuncionario, resumirBuscaPorCpf, diferencasDeCadastro } from "./escrita";
 
 describe("liberadoParaEscrita (modo teste)", () => {
   it("só libera nome que começa com Teste", () => {
@@ -180,5 +180,17 @@ describe("resumirBuscaPorCpf", () => {
     const r = resumirBuscaPorCpf(funcs, empresas, new Map([[1, 1], [2, 0], [3, 0], [4, -1]]));
     expect(r[0]).toMatchObject({ empresa: "A", total: 3, achados: 1, naoAchados: 2, naoAchadosSemPis: 2, naoAchadosDesligados: 1, erros: 0 });
     expect(r[1]).toMatchObject({ empresa: "B", total: 1, achados: 0, naoAchados: 0, erros: 1 });
+  });
+});
+
+
+describe("diferencasDeCadastro", () => {
+  it("lista só campos que diferem e não revela dado pessoal", () => {
+    const d = diferencasDeCadastro({ Id: 1, Nome: "Ana", Cpf: "1", Desativado: true, Observacao: "x", Telefone: "9" }, { Id: 2, Nome: "Bia", Cpf: "2", Desativado: false, Observacao: "", Telefone: "8" });
+    expect(d).toEqual([
+      { campo: "Desativado", a: "sim", b: "não" },
+      { campo: "Observacao", a: "preenchido", b: "vazio" },
+    ]);
+    expect(JSON.stringify(d)).not.toContain("Ana");
   });
 });

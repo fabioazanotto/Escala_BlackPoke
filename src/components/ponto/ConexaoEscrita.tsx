@@ -109,6 +109,29 @@ export function ConexaoEscrita() {
                 ))}
               </tbody>
             </table>
+            {df.diferencas.length > 0 && (
+              <div className="mt-3">
+                <p className="text-sm font-medium">Campos do cadastro que diferem (sem dados pessoais):</p>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left">
+                      <th className="py-1 pr-2">Campo</th>
+                      <th className="py-1 pr-2">Funcionário</th>
+                      <th className="py-1">“Teste”</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {df.diferencas.map((d) => (
+                      <tr key={d.campo} className="border-t border-neutral-100">
+                        <td className="py-1 pr-2">{d.campo}</td>
+                        <td className="py-1 pr-2 font-medium">{d.a}</td>
+                        <td className="py-1 font-medium">{d.b}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>

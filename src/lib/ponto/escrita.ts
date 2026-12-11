@@ -297,3 +297,29 @@ export function resumirBuscaPorCpf(funcionariosApi: unknown, empresasApi: unknow
     };
   });
 }
+
+
+// ---------------------------------------------------------------- diferenças entre dois cadastros (só nomes de campos e sim/não)
+
+export type DiferencaDeCampo = { campo: string; a: string; b: string };
+
+const CAMPOS_PESSOAIS = /cpf|pis|nome|rg|identificador|folha|email|telefone|celular|endereco|cep|bairro|cidade|mae|pai|nascimento|senha|foto|carteira|ctps|cartao|matricula|codigo|numero/i;
+
+function resumoDoValor(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "vazio";
+  if (typeof v === "boolean") return v ? "sim" : "não";
+  if (Array.isArray(v)) return v.length ? "lista preenchida" : "vazio";
+  if (typeof v === "object") return "preenchido";
+  return "preenchido";
+}
+
+/** Campos do cadastro que diferem entre dois funcionários, só em termos de vazio/preenchido/sim/não. Campos que parecem dado pessoal nunca mostram valor. */
+export function diferencasDeCadastro(a: unknown, b: unknown): DiferencaDeCampo[] {
+  const oa = a && typeof a === "object" ? (a as Record<string, unknown>) : {};
+  const ob = b && typeof b === "object" ? (b as Record<string, unknown>) : {};
+  const campos = [...new Set([...Object.keys(oa), ...Object.keys(ob)])].filter((c) => !["Id", "EmpresaId", "HorarioId", "FuncaoId", "DepartamentoId", "Empresa", "Horario", "Funcao", "Departamento"].includes(c));
+  return campos
+    .map((campo) => ({ campo, a: resumoDoValor(oa[campo]), b: resumoDoValor(ob[campo]) }))
+    .filter((d) => d.a !== d.b && !(CAMPOS_PESSOAIS.test(d.campo) && d.a !== "vazio" && d.b !== "vazio"))
+    .sort((x, y) => x.campo.localeCompare(y.campo));
+}
