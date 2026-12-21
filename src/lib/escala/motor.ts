@@ -508,7 +508,7 @@ function tarefasDeFolgaSemanalNovo(ctx: Contexto, celulas: Celulas): Tarefa[] {
   return tarefas;
 }
 
-function otimizar(ctx: Contexto, celulas: Celulas, tarefas: Tarefa[]): void {
+function otimizar(ctx: Contexto, celulas: Celulas, tarefas: Tarefa[]): number {
   const marca = (t: Tarefa): Situacao => (t.tipo === "folga" ? "folga" : "domingo");
 
   // 1) Construção: cada folga vai para o dia que menos piora o conjunto.
@@ -530,6 +530,9 @@ function otimizar(ctx: Contexto, celulas: Celulas, tarefas: Tarefa[]): void {
       t.atual = melhor;
     }
   }
+
+  // 1b) Folga que ficou sem lugar porque o dia estava tomado por alguém com quem a pessoa nunca folga junto: remaneja em cadeia.
+  if (tarefas.some((t) => !t.atual)) reparar(ctx, celulas, tarefas, marca, false);
 
   // 2) Melhoria: troca de dia enquanto o custo diminuir.
   let atual = custo(ctx, celulas);
@@ -584,6 +587,99 @@ function otimizar(ctx: Contexto, celulas: Celulas, tarefas: Tarefa[]): void {
       }
     }
     if (!melhorou) break;
+  }
+  // 3) Folgas seguidas que sobraram (5x2): tenta mover uma delas, em cadeia, para um dia que não encoste em outra folga da pessoa.
+  if (ctx.regimeNovo && temFolgasSeguidas(ctx, celulas)) reparar(ctx, celulas, tarefas, marca, true);
+  return tarefas.filter((t) => !t.atual).length;
+}
+
+/**
+ * Dá lugar às folgas que a construção deixou de fora. O dia que a pessoa precisa está ocupado por alguém com quem ela nunca folga junto:
+ * tira a folga desse outro, põe a da pessoa e acha novo dia para o outro (que, por sua vez, pode mover mais um). Até 3 níveis; se não der, desfaz tudo.
+ * Só mexe em folgas geradas pelo motor (as travadas pelo gerente ou fixadas por regra nunca são movidas).
+ * Com `soSeguidas`, faz o mesmo para folgas que ficaram coladas em outra folga da mesma pessoa (só aceita se o custo total melhorar).
+ */
+function reparar(ctx: Contexto, celulas: Celulas, tarefas: Tarefa[], marca: (t: Tarefa) => Situacao, soSeguidas: boolean): void {
+  const diario: (() => void)[] = [];
+  const definir = (id: string, d: string, v: Situacao) => {
+    const antes = celulas[id][d];
+    celulas[id][d] = v;
+    diario.push(() => {
+      celulas[id][d] = antes;
+    });
+  };
+  const fixar = (t: Tarefa, v: string | null) => {
+    const antes = t.atual;
+    t.atual = v;
+    diario.push(() => {
+      t.atual = antes;
+    });
+  };
+  const desfazer = (ate: number) => {
+    while (diario.length > ate) diario.pop()!();
+  };
+  /** Quem ocupa o dia `d` com folga e nunca pode folgar junto de `t`; `null` se alguém não puder ser movido. */
+  const bloqueadoresDe = (t: Tarefa, d: string): Tarefa[] | null => {
+    const lista: Tarefa[] = [];
+    for (const outro of ctx.separadas.get(t.colaboradorId) ?? []) {
+      if (!descansa(celulas[outro]?.[d])) continue;
+      const dele = tarefas.find((x) => x.colaboradorId === outro && x.atual === d);
+      if (!dele) return null;
+      lista.push(dele);
+    }
+    return lista;
+  };
+  /** Folgar em `d` ficaria colado em outra folga da mesma pessoa (dia anterior ou seguinte)? */
+  const colada = (id: string, d: string) => {
+    const i = ctx.dias.indexOf(d);
+    return (i > 0 && ctx.diaComDoisRepousos[i - 1] && descansa(celulas[id][ctx.dias[i - 1]])) || (i + 1 < ctx.dias.length && ctx.diaComDoisRepousos[i] && descansa(celulas[id][ctx.dias[i + 1]]));
+  };
+  const colocar = (t: Tarefa, profundidade: number, emJogo: Set<Tarefa>, estrito: boolean): boolean => {
+    const dono = t.colaboradorId;
+    const candidatos = t.opcoes.filter((d) => celulas[dono][d] === "trabalha" && !ctx.bloqueados.has(chave(dono, d)) && !(estrito && ctx.regimeNovo && colada(dono, d)));
+    const pontuados = candidatos
+      .map((d) => {
+        celulas[dono][d] = marca(t);
+        const c = custo(ctx, celulas);
+        celulas[dono][d] = "trabalha";
+        return { d, c };
+      })
+      .sort((a, b) => a.c - b.c || a.d.localeCompare(b.d));
+    for (const { d } of pontuados) {
+      const bloqueadores = bloqueadoresDe(t, d);
+      if (bloqueadores === null) continue;
+      if (bloqueadores.length > 0 && (profundidade === 0 || bloqueadores.some((q) => emJogo.has(q)))) continue;
+      const marcador = diario.length;
+      for (const q of bloqueadores) {
+        definir(q.colaboradorId, d, "trabalha");
+        fixar(q, null);
+      }
+      definir(dono, d, marca(t));
+      fixar(t, d);
+      const novos = new Set(emJogo).add(t);
+      if (bloqueadores.every((q) => colocar(q, profundidade - 1, novos, estrito))) return true;
+      desfazer(marcador);
+    }
+    return false;
+  };
+  if (!soSeguidas) {
+    for (const t of tarefas) if (!t.atual && !colocar(t, 3, new Set(), true)) colocar(t, 3, new Set(), false);
+    return;
+  }
+  for (const t of tarefas) {
+    if (!t.atual) continue;
+    const dono = t.colaboradorId;
+    const d0 = t.atual;
+    // Só as folgas que estão coladas em outra.
+    celulas[dono][d0] = "trabalha";
+    const estavaColada = colada(dono, d0);
+    celulas[dono][d0] = marca(t);
+    if (!estavaColada) continue;
+    const antes = custo(ctx, celulas);
+    const marcador = diario.length;
+    definir(dono, d0, "trabalha");
+    fixar(t, null);
+    if (!colocar(t, 3, new Set(), true) || custo(ctx, celulas) >= antes - 1e-9) desfazer(marcador);
   }
 }
 
@@ -964,17 +1060,18 @@ export function gerarEscala(entrada: EntradaMotor): ResultadoMotor {
   if (ctx.regimeNovo) {
     // 5x2: primeiro o domingo de descanso do mês, depois as folgas da semana (o domingo já conta como uma delas).
     // Várias tentativas começando por pontos diferentes (sempre as mesmas): fica a de menor custo. Isso evita ficar preso em folgas seguidas.
-    const tentativas = Math.min(8, Math.max(1, entrada.colaboradores.length));
-    let melhor: { cel: Celulas; av: string[]; custo: number } | null = null;
+    const tentativas = Math.min(12, Math.max(1, entrada.colaboradores.length));
+    let melhor: { cel: Celulas; av: string[]; custo: number; semLugar: number } | null = null;
     for (let k = 0; k < tentativas; k++) {
       const cel: Celulas = Object.fromEntries(Object.entries(celulas).map(([id, linha]) => [id, { ...linha }]));
       const av: string[] = [];
       const girar = <T,>(lista: T[]) => (lista.length === 0 ? lista : [...lista.slice((k * 7) % lista.length), ...lista.slice(0, (k * 7) % lista.length)]);
-      otimizar(ctx, cel, girar(tarefasDeDomingo(ctx, cel, av)));
-      otimizar(ctx, cel, girar(tarefasDeFolgaSemanalNovo(ctx, cel)));
+      let semLugar = otimizar(ctx, cel, girar(tarefasDeDomingo(ctx, cel, av)));
+      semLugar += otimizar(ctx, cel, girar(tarefasDeFolgaSemanalNovo(ctx, cel)));
       const c = custo(ctx, cel);
-      if (!melhor || c < melhor.custo - 1e-9) melhor = { cel, av, custo: c };
-      if (!temFolgasSeguidas(ctx, cel)) break; // já está boa: não precisa tentar de novo
+      // Folga sem lugar (a pessoa fica sem o repouso da semana) é pior que qualquer custo de cobertura: vem primeiro.
+      if (!melhor || semLugar < melhor.semLugar || (semLugar === melhor.semLugar && c < melhor.custo - 1e-9)) melhor = { cel, av, custo: c, semLugar };
+      if (semLugar === 0 && !temFolgasSeguidas(ctx, cel)) break; // já está boa: não precisa tentar de novo
     }
     for (const [id, linha] of Object.entries(melhor!.cel)) celulas[id] = linha;
     avisos = melhor!.av;
