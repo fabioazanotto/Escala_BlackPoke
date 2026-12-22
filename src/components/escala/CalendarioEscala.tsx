@@ -56,46 +56,25 @@ export function CalendarioEscala({
           {dias.map((d) => {
             const r = resumoDoDia(d);
             const fechado = resultado.fechados.includes(d);
-            const estado = fechado ? "fechado" : r.faltando > 0 ? "deficit" : r.reduzida > 0 ? "reduzida" : "completa";
             const feriado = resultado.feriados.includes(d);
             const selecionado = diaSelecionado === d;
             return (
               <button
                 key={d}
                 onClick={() => aoClicarDia(d)}
-                aria-label={`${dataBR(d)}: ${estado === "fechado" ? "unidade sem funcionamento" : estado === "deficit" ? `${r.faltando} pessoa(s) faltando` : estado === "reduzida" ? "cobertura reduzida autorizada" : "cobertura completa"}`}
+                aria-label={fechado ? `${dataBR(d)}: unidade sem funcionamento` : dataBR(d)}
                 className={`cel-imp flex min-h-28 flex-col gap-1 bg-white p-2 text-left text-xs hover:bg-neutral-50 ${selecionado ? "outline outline-2 -outline-offset-2 outline-neutral-900" : ""}`}
               >
                 <span className="flex items-center justify-between">
                   <span className={`text-sm font-semibold ${paraData(d).getDay() === 0 ? "text-purple-800" : ""}`}>{d.slice(8)}</span>
                   {feriado && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">feriado</span>}
                 </span>
-                <span className="flex items-center gap-1.5 font-medium">
-                  {estado === "deficit" && (
-                    <>
-                      <span aria-hidden="true" className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: "var(--viz-deficit)" }} />
-                      Falta {r.faltando}
-                    </>
-                  )}
-                  {estado === "reduzida" && (
-                    <>
-                      <span aria-hidden="true" className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: "var(--viz-reduzida)" }} />
-                      Reduzida
-                    </>
-                  )}
-                  {estado === "fechado" && (
-                    <>
-                      <Icone nome="info" tamanho={13} className="text-neutral-600" />
-                      Unidade fechada
-                    </>
-                  )}
-                  {estado === "completa" && (
-                    <>
-                      <Icone nome="ok" tamanho={13} className="text-green-700" />
-                      Completa
-                    </>
-                  )}
-                </span>
+                {fechado && (
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <Icone nome="info" tamanho={13} className="text-neutral-600" />
+                    Unidade fechada
+                  </span>
+                )}
                 {r.folgas.length > 0 && <span className="text-neutral-700"><strong>Folga:</strong> {r.folgas.join(", ")}</span>}
                 {r.domingos.length > 0 && <span className="text-purple-900"><strong>Domingo:</strong> {r.domingos.join(", ")}</span>}
                 {r.dobras.length > 0 && <span className="text-pink-900"><strong>Dobra:</strong> {r.dobras.join(", ")}</span>}
